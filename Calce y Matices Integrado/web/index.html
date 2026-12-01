@@ -8,7 +8,7 @@
   <meta name="supabase-publishable-key" content="{supabase_publishable_key}">
   <title>Calce Wardrobe</title>
   <link rel="icon" type="image/png" href="/assets/calce-isotipo.png">
-  <link rel="stylesheet" href="/styles.css?v=try-on-result-frame-2">
+  <link rel="stylesheet" href="/styles.css?v=named-saved-outfits-1">
 </head>
 <body>
   <header><div class="wrap nav">
@@ -77,7 +77,7 @@
         <header class="wizard-header">
           <div class="wizard-heading">
             <span class="eyebrow">Calce · Matices</span>
-            <h1 id="wizard-title">Tu guía personal</h1>
+            <h1 class="page-title" id="wizard-title">Tu Calce</h1>
           </div>
           <div class="wizard-progress" aria-label="Progreso del diagnóstico">
             <div class="wizard-progress-bar" role="progressbar"
@@ -95,10 +95,19 @@
         <form method="get" action="/" data-style-wizard-form{wizard_form_hidden}>
           <input type="hidden" name="wizard_step" value="{wizard_step}">
           <section class="wizard-step" data-wizard-panel="1" aria-labelledby="wizard-photo-title">
+            <div class="wizard-step-topline">
+              <div class="wizard-step-heading">
+                <span class="eyebrow">Paso 1</span>
+                <h2 id="wizard-photo-title">Toma o selecciona una foto</h2>
+                <p class="sub">Usa una foto con buena luz y el rostro visible para obtener una orientación de color.</p>
+              </div>
+              <div class="wizard-step-actions">
+                <button id="matices-next-step" class="matices-button matices-button-primary"
+                  type="button" disabled>Siguiente</button>
+              </div>
+            </div>
             <div class="matices-photo-panel">
-              <div class="help-heading"><h2 id="wizard-photo-title">Toma o selecciona una foto</h2></div>
-              <p class="sub">Usa una foto con buena luz y el rostro visible para obtener una orientación de color.</p>
-              <div class="matices-photo-actions">
+              <div class="matices-photo-actions" data-photo-actions>
                 <button class="matices-button matices-button-primary" type="button"
                   data-camera-open>Tomar foto</button>
                 <label class="matices-upload-box" for="matices-photo-input">
@@ -124,19 +133,20 @@
                 <label for="matices-remember"><input id="matices-remember" type="checkbox" disabled> Recordar foto en mi cuenta</label>
                 <span id="matices-remember-status" role="status" aria-live="polite"></span>
               </div>
-              <p class="matices-photo-retention-note">Para continuar al Probador, la foto se guarda temporalmente en este navegador por hasta una hora. Al quitarla, también se elimina esta copia.</p>
               <p id="matices-status" class="matices-status" aria-live="polite">La foto se analiza al presionar Siguiente.</p>
-            </div>
-            <div class="wizard-actions wizard-actions-end">
-              <button id="matices-next-step" class="matices-button matices-button-primary"
-                type="button" disabled>Siguiente</button>
             </div>
           </section>
           <section class="wizard-step" data-wizard-panel="2" aria-labelledby="wizard-measures-title" hidden>
-            <div class="wizard-step-heading">
-              <span class="eyebrow">Paso 2 de 3</span>
-              <h2 id="wizard-measures-title">Medidas corporales</h2>
-              <p class="sub">Introduce tus medidas en centímetros. Puedes dejar alguna vacía.</p>
+            <div class="wizard-step-topline">
+              <div class="wizard-step-heading">
+                <span class="eyebrow">Paso 2</span>
+                <h2 id="wizard-measures-title">Medidas corporales</h2>
+                <p class="sub">Introduce tus medidas en centímetros. Puedes dejar alguna vacía.</p>
+              </div>
+              <div class="wizard-step-actions">
+                <button class="matices-button wizard-back" type="button" data-wizard-back>Volver</button>
+                <button class="matices-button matices-button-primary" type="button" data-wizard-next="3">Siguiente</button>
+              </div>
             </div>
             <section class="wizard-filters" aria-label="Medidas corporales">
               <div class="measurements">{measurement_fields}</div>
@@ -144,32 +154,35 @@
                 <label for="remember-me"><input id="remember-me" type="checkbox" disabled> Recordar medidas en mi cuenta</label>
                 <span id="remember-status" role="status" aria-live="polite"></span>
               </div>
-              <div class="wizard-actions">
-                <button class="matices-button wizard-back" type="button" data-wizard-back>Volver</button>
-                <button class="matices-button matices-button-primary" type="button" data-wizard-next="3">Siguiente</button>
-              </div>
             </section>
           </section>
           <section class="wizard-step" data-wizard-panel="3" aria-labelledby="wizard-summary-title" hidden>
-            <div class="wizard-step-heading">
-              <span class="eyebrow">Paso 3 de 3</span>
-              <h2 id="wizard-summary-title">Resumen de tu diagnóstico</h2>
-              <p class="sub">Revisa tu paleta y las tallas estimadas según tus medidas.</p>
+            <div class="wizard-step-topline">
+              <div class="wizard-step-heading">
+                <span class="eyebrow">Paso 3</span>
+                <h2 id="wizard-summary-title">Resumen</h2>
+                <p class="sub">Revisa tu paleta y las tallas estimadas según tus medidas.</p>
+              </div>
+              <div class="wizard-step-actions">
+                <button class="matices-button wizard-back" type="button" data-wizard-back>Volver</button>
+                <button class="matices-button matices-button-primary" type="submit"
+                  name="view" value="catalog">Finalizar</button>
+              </div>
             </div>
             <section class="wizard-summary" aria-label="Resumen de paleta y tallas">
               <h3>Tu diagnóstico</h3>
               <div class="wizard-summary-grid">
-                <details class="wizard-summary-details" data-palette-summary open>
-                  <summary>Paleta recomendada</summary>
+                <section class="wizard-summary-card" data-palette-summary>
+                  <h4 class="wizard-summary-heading">Paleta recomendada</h4>
                   <div class="wizard-summary-content">
                     <p class="wizard-summary-status" data-palette-summary-status>
                       Completa el análisis de la foto para ver tu paleta.
                     </p>
                     <div class="wizard-summary-swatches" data-palette-summary-colors></div>
                   </div>
-                </details>
-                <details class="wizard-summary-details" data-size-summary open>
-                  <summary>Tallas estimadas</summary>
+                </section>
+                <section class="wizard-summary-card" data-size-summary>
+                  <h4 class="wizard-summary-heading">Tallas estimadas</h4>
                   <div class="wizard-summary-content">
                     <p class="wizard-summary-status" data-size-summary-status>
                       Completa tus medidas para consultar tallas compatibles o cercanas.
@@ -180,14 +193,9 @@
                       Estimación basada en busto, cintura y cadera.
                     </p>
                   </div>
-                </details>
+                </section>
               </div>
             </section>
-            <div class="wizard-catalog-action">
-              <button class="matices-button wizard-back" type="button" data-wizard-back>Volver</button>
-              <button class="matices-button matices-button-primary" type="submit"
-                name="view" value="catalog">Finalizar</button>
-            </div>
           </section>
         </form>
         <section class="supabase-account supabase-account-page" data-account-panel
@@ -263,7 +271,7 @@
         </section>
       </div>
     </section>
-    <section class="results-panel wizard-page-results" aria-label="Resultados de calce"{wizard_page_results_hidden}>
+    <section class="results-panel wizard-page-results" aria-label="Resultados de calce" hidden>
       {results_panel_content}
     </section>
     {alternative_recommendations}
@@ -662,6 +670,6 @@
       </div>
     </form>
   </dialog>
-  <script src="/app.js?v=clothing-try-on-provider-1" defer></script>
+  <script src="/app.js?v=catalog-store-filter-1" defer></script>
 </body>
 </html>

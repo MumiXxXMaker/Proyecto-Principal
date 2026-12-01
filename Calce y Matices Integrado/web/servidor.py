@@ -151,6 +151,12 @@ class TryOnProvidersError(Exception):
         super().__init__("Fallaron la API principal y la alternativa.")
 
 
+class TryOnAutomaticProvidersError(Exception):
+    def __init__(self, failures: Tuple[Tuple[str, Exception], ...]):
+        self.failures = failures
+        super().__init__("Fallaron los proveedores disponibles del modo Automático.")
+
+
 REPOSITORY = RepositorioExcelPrendas(MATRIX_PATH)
 VARIABLES = REPOSITORY.cargar_variables()
 STANDARD_SIZES = RepositorioTallasEstandar(SIZE_CHART_PATH).cargar()
@@ -222,6 +228,7 @@ CATALOG_STORES_BY_URL = {
     **{url: "Vestua" for url in VESTUA_IMAGES_BY_URL},
     **WOMENSWEAR_STORES_BY_URL,
 }
+CATALOG_STORES = tuple(sorted(set(CATALOG_STORES_BY_URL.values())))
 STOREFRONT_IMAGE_OVERRIDES = {
     "https://www.paris.cl/vestido-kathy-mesh-147860.html": (
         "https://cl-cenco-pim-resizer.ecomm.cencosud.com/unsafe/adaptive-fit-in/"
@@ -278,11 +285,45 @@ def _is_mens_or_childrenswear(product: ProductoVestua) -> bool:
     return bool(explicitly_menswear or explicitly_childrenswear)
 
 
+@lru_cache(maxsize=1_024)
 def _normalize_search_text(value: str) -> str:
     return "".join(
         character
         for character in unicodedata.normalize("NFD", value.casefold())
         if unicodedata.category(character) != "Mn"
+    )
+
+
+def _catalog_search_matches(searchable: str, query: str) -> bool:
+    return all(
+        re.search(rf"\b{re.escape(term)}\b", searchable)
+        for term in query.split()
+    )
+
+
+_PRODUCT_COLOR_FAMILIES = tuple(
+    (_normalize_search_text(term), family)
+    for term, family in {
+        "negro": "oscuro", "negra": "oscuro", "negros": "oscuro",
+        "blanco": "claro", "blanca": "claro", "marfil": "claro",
+        "crudo": "claro", "beige": "neutro", "arena": "neutro",
+        "camel": "neutro", "cafe": "neutro", "marron": "neutro",
+        "chocolate": "neutro", "gris": "neutro", "azul": "azul",
+        "celeste": "azul", "marino": "azul", "denim": "azul",
+        "rojo": "rojo", "burdeo": "rojo", "vino": "rojo",
+        "rosado": "rosa", "rosa": "rosa", "verde": "verde",
+        "oliva": "verde", "amarillo": "amarillo", "ocre": "amarillo",
+        "naranjo": "naranja", "lila": "violeta", "morado": "violeta",
+    }.items()
+)
+
+
+@lru_cache(maxsize=16_384)
+def _product_color_family(title: str) -> str:
+    title_words = set(re.findall(r"\w+", _normalize_search_text(title)))
+    return next(
+        (family for term, family in _PRODUCT_COLOR_FAMILIES if term in title_words),
+        "",
     )
 
 
@@ -348,6 +389,7 @@ CATALOG_SEARCH_TEXT_BY_URL = {
                 product.titulo,
                 product.marca,
                 product.categorias_catalogo,
+                product.tipo_prenda,
             )
         )
     )
@@ -457,7 +499,7 @@ _BRAND_CATEGORY_REFERENCES = {
     for prenda in CATALOG.prendas
 }
 MEASUREMENT_FIELDS = (
-    ("bust", "Busto / pecho", "40", "200", "0.5", "p. ej. 90"),
+    ("bust", "Pecho/Busto", "40", "200", "0.5", "p. ej. 90"),
     ("waist", "Cintura", "40", "180", "0.5", "p. ej. 74"),
     ("hip", "Cadera", "40", "200", "0.5", "p. ej. 100"),
 )
@@ -698,19 +740,37 @@ def _catalog_product_card(
         if result
         else "Sin referencia para comparar cintura y cadera"
     )
+    has_measurements = any(
+        value is not None
+        for value in (perfil.busto, perfil.cintura, perfil.cadera)
+    )
     fit_badge_label = (
         result.diagnostico.etiqueta
-        if result
-        else "Sin referencia de calce"
+        if result and has_measurements
+        else "Sin referencia de calce" if has_measurements else ""
     )
-    if result and result.diagnostico.etiqueta == "Ingresa tus medidas":
+    if (
+        has_measurements
+        and result
+        and result.diagnostico.etiqueta == "Ingresa tus medidas"
+    ):
         fit_badge_label = "Ingresa tus medidas"
-    elif result and result.diagnostico.etiqueta == "Revisión parcial":
+    elif (
+        has_measurements
+        and result
+        and result.diagnostico.etiqueta == "Revisión parcial"
+    ):
         fit_badge_label = "Completa cintura y cadera"
     fit_badge_class = (
         result.diagnostico.clase_css
         if result and result.diagnostico.clase_css
         else "partial"
+    )
+    fit_badge_markup = (
+        f'<span class="catalog-fit-badge {escape(fit_badge_class, quote=True)}">'
+        f'{escape(fit_badge_label)}</span>'
+        if fit_badge_label
+        else ""
     )
     fit_summary = ""
     if show_fit_summary and result:
@@ -810,7 +870,7 @@ def _catalog_product_card(
             aria-label="Seleccionar {escape(product.titulo, quote=True)} para el Probador">
           <span>Seleccionar</span>
         </label>
-        <span class="catalog-fit-badge {escape(fit_badge_class, quote=True)}">{escape(fit_badge_label)}</span>
+        {fit_badge_markup}
       </div>
       <div class="catalog-item-info">
         <span class="catalog-brand">{escape(store)} · {escape(product.marca)} · {escape(product.tipo_prenda)}</span>
@@ -841,25 +901,33 @@ def _catalog_measurement_prompt(
     query: Dict[str, str],
 ) -> str:
     missing = [
-        measure
-        for measure, value in (
-            ("cintura", perfil.cintura),
-            ("cadera", perfil.cadera),
+        label
+        for value, label in (
+            (perfil.busto, "pecho/busto"),
+            (perfil.cintura, "cintura"),
+            (perfil.cadera, "cadera"),
         )
         if value is None
     ]
     if not missing:
-        return ""
-
-    if len(missing) == 2:
         message = (
-            "Para estimar cómo te queda cada prenda, necesitamos tus medidas "
-            "de cintura y cadera."
+            "Ajusta tus medidas para actualizar la estimación de calce."
         )
-    else:
+    elif len(missing) == 1:
         message = (
             "Para estimar cómo te queda cada prenda, completa también la "
             f"medida de {missing[0]}."
+        )
+    elif len(missing) == 2:
+        missing_labels = f"{missing[0]} y {missing[1]}"
+        message = (
+            "Para estimar cómo te quedan las prendas, necesitamos tus medidas "
+            f"de {missing_labels}."
+        )
+    else:
+        message = (
+            "Para estimar cómo te quedan las prendas, necesitamos tus medidas "
+            "de pecho/busto, cintura y cadera."
         )
 
     field_config = {
@@ -867,7 +935,7 @@ def _catalog_measurement_prompt(
         for key, label, minimum, maximum, step, placeholder in MEASUREMENT_FIELDS
     }
     measurement_inputs = []
-    for measure in ("waist", "hip"):
+    for measure in ("bust", "waist", "hip"):
         label, minimum, maximum, step, placeholder = field_config[measure]
         measurement_inputs.append(
             '<label class="catalog-measurement-field" '
@@ -882,15 +950,20 @@ def _catalog_measurement_prompt(
     preserved_filters = "".join(
         f'<input type="hidden" name="{name}" '
         f'value="{escape(query[name], quote=True)}">'
-        for name in ("search", "sort", "type", "size", "brand", "min_price", "max_price")
+        for name in (
+            "search", "sort", "type", "size", "store", "brand", "min_price",
+            "max_price",
+        )
         if query.get(name)
     )
     return (
+        '<details class="catalog-filter-section catalog-measurement-section">'
+        '<summary>Medidas corporales</summary>'
         '<aside class="catalog-measurement-prompt" '
         'aria-label="Datos para estimar el calce">'
         f"<p>{message}</p>"
         '<form class="catalog-measurement-form" action="/" method="get" '
-        'data-catalog-measurement-form aria-label="Ingresa cintura y cadera">'
+        'data-catalog-measurement-form aria-label="Ingresa pecho/busto, cintura y cadera">'
         '<input type="hidden" name="view" value="catalog">'
         f'<input type="hidden" name="preference" '
         f'value="{escape(preferencia, quote=True)}">'
@@ -900,6 +973,7 @@ def _catalog_measurement_prompt(
         '<button type="submit">Ver cómo quedan</button>'
         '</form>'
         "</aside>"
+        "</details>"
     )
 
 
@@ -927,6 +1001,12 @@ def _garment_catalog(
         _option(size, size, query.get("size", ""))
         for size in catalog_data["sizes"]
     )
+    store_options = _option(
+        "", "Todas las tiendas", query.get("store", "")
+    ) + "".join(
+        _option(store, store, query.get("store", ""))
+        for store in catalog_data["stores"]
+    )
     brand_options = _option("", "Todas las marcas", query.get("brand", "")) + "".join(
         _option(brand, brand, query.get("brand", ""))
         for brand in catalog_data["brands"]
@@ -939,11 +1019,15 @@ def _garment_catalog(
     page_count = catalog_data["pages"]
     visibility = "" if visible else " hidden"
     search_term = query.get("search", "").strip()
+    heading_class = "page-title catalog-heading-title"
+    if search_term:
+        heading_class += " catalog-heading-title--search"
     heading = (
         f'Tus resultados de búsqueda para <strong>{escape(search_term)}</strong>'
         if search_term
-        else "Catálogo completo de prendas"
+        else "Catálogo"
     )
+    measurement_prompt = _catalog_measurement_prompt(perfil, preferencia, query)
     return (
         '<section class="garment-catalog" id="garment-catalog" data-garment-catalog '
         f'data-catalog-page-index="{catalog_data["page"]}" '
@@ -951,7 +1035,8 @@ def _garment_catalog(
         '<div class="catalog-shell">'
         '<div class="catalog-main">'
         '<div class="catalog-heading"><div>'
-        f'<h2 id="garment-catalog-title" data-catalog-heading>{heading}</h2>'
+        f'<h2 class="{heading_class}" id="garment-catalog-title" '
+        f'data-catalog-heading>{heading}</h2>'
         '<p class="catalog-result-count" data-catalog-result-count '
         f'aria-live="polite">{escape(catalog_data["result_text"])}</p>'
         '<p class="catalog-favorite-status" data-catalog-favorite-status '
@@ -997,6 +1082,10 @@ def _garment_catalog(
         '<button class="catalog-filter-close" type="button" '
         'data-catalog-close-filters aria-label="Cerrar filtros">×</button></header>'
         '<aside class="catalog-sidebar"><div class="catalog-filter-card"><div class="catalog-filters">'
+        f'{measurement_prompt}'
+        '<details class="catalog-filter-section"><summary>Tienda</summary>'
+        '<label class="catalog-filter-field"><span>Tienda</span><select data-catalog-store-filter>'
+        f'{store_options}</select></label></details>'
         '<details class="catalog-filter-section" open><summary>Tipo de prenda</summary>'
         '<label class="catalog-filter-field"><span>Tipo</span><select data-catalog-type-filter>'
         f'{type_options}</select></label></details>'
@@ -1018,7 +1107,6 @@ def _garment_catalog(
         f'data-catalog-total="{catalog_data["total"]}">'
         f'Mostrar {catalog_data["total"]} productos</button></footer>'
         '</div></dialog>'
-        f'{_catalog_measurement_prompt(perfil, preferencia, query)}'
         f'<div class="catalog-grid" data-catalog-items '
         f'data-catalog-page-size="{CATALOG_PAGE_SIZE}" data-view="5">'
         f'{catalog_data["cards"]}</div>'
@@ -1074,14 +1162,35 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         'aria-labelledby="virtual-try-on-title">'
         '<header class="try-on-heading">'
         '<div><span class="eyebrow">Prueba con tu foto</span>'
-        '<h1 id="virtual-try-on-title">Probador</h1></div>'
+        '<h1 class="page-title" id="virtual-try-on-title">Probador</h1></div>'
         '</header>'
         '<div class="try-on-layout">'
         '<div class="try-on-person">'
-        '<h2>Foto de Inicio</h2>'
-        '<img data-vton-person-preview alt="Foto seleccionada en Inicio" hidden>'
-        '<p data-vton-person-empty>No hay una foto seleccionada en esta sesión. '
-        '<a href="/" data-vton-return-home>Ve a Inicio y selecciona una foto.</a></p>'
+        '<h2>Tu Foto</h2>'
+        '<button class="matices-preview-remove try-on-photo-remove" type="button" '
+        'data-vton-photo-remove aria-label="Eliminar foto de Tu Foto" '
+        'title="Eliminar foto" hidden>−</button>'
+        '<img data-vton-person-preview alt="Tu foto seleccionada para el Probador" hidden>'
+        '<p data-vton-person-empty>No hay una foto seleccionada. '
+        'Toma una foto con la cámara o elígela de tu galería.</p>'
+        '<div class="try-on-photo-actions" data-vton-photo-actions>'
+        '<button class="matices-button matices-button-primary" type="button" '
+        'data-vton-camera-open>Tomar foto</button>'
+        '<label class="matices-upload-box try-on-photo-picker" '
+        'for="vton-gallery-photo-input">'
+        '<input id="vton-gallery-photo-input" type="file" accept="image/*" '
+        'data-vton-gallery-photo>'
+        '<span>Elegir foto</span></label></div>'
+        '<div class="matices-camera" data-vton-camera-panel hidden>'
+        '<video class="matices-camera-preview" data-vton-camera-video '
+        'autoplay playsinline muted aria-label="Vista en vivo de la cámara">'
+        '</video>'
+        '<div class="matices-camera-actions">'
+        '<button class="matices-button matices-button-primary" type="button" '
+        'data-vton-camera-capture>Capturar foto</button>'
+        '<button class="matices-button" type="button" '
+        'data-vton-camera-cancel>Cancelar</button>'
+        '</div></div>'
         '</div>'
         '<section class="try-on-output" data-vton-output '
         'aria-labelledby="try-on-result-title" aria-live="polite">'
@@ -1096,18 +1205,6 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '</figure>'
         '</div>'
         '</section></div>'
-        '<section class="try-on-recommendations" aria-labelledby="try-on-recommendations-title">'
-        '<h2 class="try-on-recommendations-title" id="try-on-recommendations-title">'
-        'Recomendaciones</h2>'
-        '<div class="cart-recommendations-carousel try-on-recommendations-carousel" '
-        'data-try-on-recommendations>'
-        '<button class="cart-recommendations-arrow" type="button" '
-        'data-try-on-recommendations-previous aria-label="Ver conjunto anterior">‹</button>'
-        '<div class="cart-recommendations-outfits" data-try-on-recommendations-outfits '
-        'aria-live="polite">' + recommendations + '</div>'
-        '<button class="cart-recommendations-arrow" type="button" '
-        'data-try-on-recommendations-next aria-label="Ver conjunto siguiente">›</button>'
-        '</div></section>'
         '<div class="try-on-controls">'
         '<span class="try-on-product-label" id="vton-product-list-label">'
         'Prendas</span>'
@@ -1171,11 +1268,59 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<div class="try-on-actions">'
         '<button class="matices-button matices-button-primary" type="button" '
         'data-vton-generate disabled>Probar</button>'
+        '<button class="matices-button" type="button" '
+        'data-vton-save-outfit disabled>Guardar conjunto</button>'
+        '<button class="matices-button" type="button" '
+        'data-vton-open-saved-outfits>Mis conjuntos '
+        '(<span data-vton-saved-outfit-count>0</span>)</button>'
         '</div>'
         '<a class="matices-button matices-button-primary try-on-go-cart" '
         'href="/?view=cart" data-vton-open-cart-choice aria-haspopup="dialog" '
         'aria-disabled="true" tabindex="-1">'
         'Ir a Carrito</a>'
+        '<dialog class="try-on-cart-choice-dialog saved-outfit-name-dialog" '
+        'data-vton-save-outfit-dialog aria-labelledby="vton-save-outfit-title" '
+        'aria-describedby="vton-save-outfit-help">'
+        '<form class="saved-outfit-name-form" data-vton-save-outfit-form>'
+        '<header class="try-on-cart-choice-header">'
+        '<div><span class="eyebrow">Tu selección</span>'
+        '<h2 id="vton-save-outfit-title">Guardar conjunto</h2>'
+        '<p id="vton-save-outfit-help">Ponle un nombre para encontrarlo '
+        'fácilmente después.</p></div>'
+        '<button class="try-on-cart-choice-close" type="button" '
+        'data-vton-save-outfit-close aria-label="Cerrar">×</button>'
+        '</header>'
+        '<label class="saved-outfit-name-field" for="vton-saved-outfit-name">'
+        'Nombre del conjunto'
+        '<input id="vton-saved-outfit-name" name="name" type="text" '
+        'maxlength="60" autocomplete="off" required '
+        'placeholder="Ej.: Look para la oficina"></label>'
+        '<p class="try-on-cart-choice-status" data-vton-save-outfit-status '
+        'role="status" aria-live="polite"></p>'
+        '<footer class="try-on-cart-choice-footer saved-outfit-form-actions">'
+        '<button class="matices-button" type="button" '
+        'data-vton-save-outfit-cancel>Cancelar</button>'
+        '<button class="matices-button matices-button-primary" type="submit">'
+        'Guardar conjunto</button>'
+        '</footer></form></dialog>'
+        '<dialog class="try-on-cart-choice-dialog saved-outfits-dialog" '
+        'data-vton-saved-outfits-dialog aria-labelledby="vton-saved-outfits-title">'
+        '<div class="saved-outfits-dialog-content">'
+        '<header class="try-on-cart-choice-header">'
+        '<div><span class="eyebrow">Tu selección</span>'
+        '<h2 id="vton-saved-outfits-title">Mis conjuntos</h2>'
+        '<p>Se guardan en este navegador.</p></div>'
+        '<button class="try-on-cart-choice-close" type="button" '
+        'data-vton-saved-outfits-close aria-label="Cerrar">×</button>'
+        '</header>'
+        '<div class="saved-outfit-list" data-vton-saved-outfits-list></div>'
+        '<p class="try-on-cart-choice-empty saved-outfit-empty" '
+        'data-vton-saved-outfits-empty hidden>'
+        'Aún no has guardado conjuntos. Selecciona prendas y guárdalas desde el Probador.'
+        '</p>'
+        '<p class="try-on-cart-choice-status" data-vton-saved-outfits-status '
+        'role="status" aria-live="polite"></p>'
+        '</div></dialog>'
         '<dialog class="try-on-cart-choice-dialog" data-vton-cart-choice-dialog '
         'aria-labelledby="vton-cart-choice-title" '
         'aria-describedby="vton-cart-choice-help">'
@@ -1214,6 +1359,18 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<span>Total en Probador</span><strong>CLP 0</strong></p>'
         '</div>'
         '<p class="try-on-status" data-vton-status role="status" aria-live="polite"></p>'
+        '<section class="try-on-recommendations" aria-labelledby="try-on-recommendations-title">'
+        '<h2 class="try-on-recommendations-title" id="try-on-recommendations-title">'
+        'Recomendaciones</h2>'
+        '<div class="cart-recommendations-carousel try-on-recommendations-carousel" '
+        'data-try-on-recommendations>'
+        '<button class="cart-recommendations-arrow" type="button" '
+        'data-try-on-recommendations-previous aria-label="Ver conjunto anterior">‹</button>'
+        '<div class="cart-recommendations-outfits" data-try-on-recommendations-outfits '
+        'aria-live="polite">' + recommendations + '</div>'
+        '<button class="cart-recommendations-arrow" type="button" '
+        'data-try-on-recommendations-next aria-label="Ver conjunto siguiente">›</button>'
+        '</div></section>'
         '</section>'
     )
 
@@ -1240,6 +1397,9 @@ def _catalog_page_data(
     if selected_type not in types:
         selected_type = ""
     selected_size = query.get("size", "")
+    selected_store = query.get("store", "")
+    if selected_store not in CATALOG_STORES:
+        selected_store = ""
     selected_brand = query.get("brand", "")
     try:
         min_price = max(0, int(query["min_price"])) if query.get("min_price") else None
@@ -1254,7 +1414,11 @@ def _catalog_page_data(
         recommendations
     ):
         searchable = CATALOG_SEARCH_TEXT_BY_URL[product.url]
-        if selected_type and selected_type != product.tipo_prenda:
+        if selected_store and CATALOG_STORES_BY_URL.get(product.url, "Vestua") != selected_store:
+            continue
+        if selected_type and not _catalog_search_matches(
+            searchable, _normalize_search_text(selected_type)
+        ):
             continue
         if selected_size and selected_size != (product.talla or "No indicada"):
             continue
@@ -1268,7 +1432,9 @@ def _catalog_page_data(
             product.precio_clp is None or product.precio_clp > max_price
         ):
             continue
-        if normalized_search and normalized_search not in searchable:
+        if normalized_search and not _catalog_search_matches(
+            searchable, normalized_search
+        ):
             continue
         filtered.append((index, product, reference, reference_label, result))
 
@@ -1325,6 +1491,7 @@ def _catalog_page_data(
         "cards": cards,
         "types": types,
         "sizes": sizes,
+        "stores": CATALOG_STORES,
         "brands": brands,
         "total": total,
         "page": page,
@@ -1500,6 +1667,19 @@ def _rapidapi_http_error_detail(error: HTTPError) -> str:
             if isinstance(detail, str) and detail.strip():
                 return detail.strip()[:240]
     return body[:240]
+
+
+def _describe_try_on_provider_error(error: Exception) -> str:
+    if isinstance(error, HTTPError):
+        detail = _rapidapi_http_error_detail(error)
+        return (
+            f"HTTP {error.code}: {detail}"
+            if detail
+            else f"HTTP {error.code}"
+        )
+    if isinstance(error, ValueError):
+        return str(error)[:200]
+    return type(error).__name__
 
 
 def _rapidapi_task_result_for(
@@ -2091,14 +2271,72 @@ def _datatobiz_try_on_with_fallback(
         return result
 
 
+def _available_automatic_try_on_providers(
+    products: Tuple[ProductoVestua, ...],
+) -> Tuple[str, ...]:
+    providers = []
+    if RAPIDAPI_KEY:
+        providers.append("rapidapi")
+    if DATATOBIZ_RAPIDAPI_KEY and _supports_datatobiz_fallback(products):
+        providers.append("datatobiz")
+    if len(products) == 1 and RAPIDAPI_DIFFUSION_KEY:
+        providers.append("diffusion")
+    if RAPIDAPI_KEY and RAPIDAPI_REFINER_KEY:
+        providers.append("refiner")
+    if len(products) == 1 and RAPIDAPI_VTON4_KEY:
+        providers.append("vton4")
+    if len(products) == 1 and RAPIDAPI_CLOTHING_TRYON_KEY:
+        providers.append("clothing_tryon")
+    return tuple(providers)
+
+
 def _try_on_with_fallback(
     person_image: bytes,
     products: Tuple[ProductoVestua, ...],
+    gender: str = "woman",
 ) -> Dict[str, str]:
-    primary_error = None
-    if RAPIDAPI_KEY:
+    provider_names = {
+        "rapidapi": "Try on Clothes Pro",
+        "datatobiz": "DataToBiz",
+        "diffusion": "Try-On Diffusion",
+        "refiner": "Try on Clothes Refiner",
+        "vton4": "Virtual Try On 4",
+        "clothing_tryon": "Clothing Try-On API",
+    }
+    failures = []
+    for provider in _available_automatic_try_on_providers(products):
         try:
-            return _rapidapi_try_on(person_image, products)
+            if provider == "rapidapi":
+                result = _rapidapi_try_on(person_image, products)
+            elif provider == "datatobiz":
+                result = _datatobiz_try_on(person_image, products[0])
+            elif provider == "diffusion":
+                result = _try_on_diffusion(person_image, products[0])
+            elif provider == "refiner":
+                garment_files = _prepare_rapidapi_garment_files(
+                    person_image,
+                    products,
+                )
+                coarse_result = _rapidapi_try_on_with_garments(
+                    person_image,
+                    garment_files,
+                )
+                coarse_image_url = coarse_result.get("result_image_url")
+                if not coarse_image_url:
+                    raise ValueError(
+                        "Try on Clothes Pro no devolvió la imagen preliminar "
+                        "requerida por Refiner."
+                    )
+                result = _try_on_clothes_refiner_with_garments(
+                    person_image,
+                    coarse_image_url,
+                    gender,
+                    garment_files,
+                )
+            elif provider == "vton4":
+                result = _try_on_vton4(person_image, products[0])
+            else:
+                result = _try_on_clothing_api(person_image, products[0])
         except (
             HTTPError,
             URLError,
@@ -2107,31 +2345,22 @@ def _try_on_with_fallback(
             IncompleteRead,
             ValueError,
         ) as error:
-            primary_error = error
+            failures.append((provider_names[provider], error))
+            continue
 
-    fallback_key = DATATOBIZ_RAPIDAPI_KEY
-    if _supports_datatobiz_fallback(products) and fallback_key:
-        try:
-            result = _datatobiz_try_on(person_image, products[0])
-        except (
-            HTTPError,
-            URLError,
-            TimeoutError,
-            OSError,
-            IncompleteRead,
-            ValueError,
-        ) as fallback_error:
-            if primary_error:
-                raise TryOnProvidersError(primary_error, fallback_error) from fallback_error
-            raise
-        result["detail"] = "Resultado Probador (respaldo DataToBiz)"
+        provider_name = provider_names[provider]
+        if provider == "datatobiz":
+            result["detail"] = "Resultado Probador (respaldo DataToBiz)"
+        else:
+            fallback_label = "respaldo " if failures else ""
+            result["detail"] = f"Resultado Probador ({fallback_label}{provider_name})"
         return result
 
-    if primary_error:
-        raise primary_error
+    if failures:
+        raise TryOnAutomaticProvidersError(tuple(failures)) from failures[-1][1]
     raise ValueError(
-        "Configura RAPIDAPI_KEY para usar Try on Clothes Pro. DataToBiz solo "
-        "admite una prenda superior individual como alternativa."
+        "No hay proveedores disponibles y compatibles con esta selección. "
+        "Configura una API compatible en el servidor."
     )
 
 
@@ -2600,38 +2829,27 @@ def _outfit_recommendations(
     show_outfit_labels: bool = True,
     show_fit_details: bool = False,
 ) -> str:
-    color_terms = {
-        "negro": "oscuro", "negra": "oscuro", "negros": "oscuro",
-        "negro": "oscuro", "blanco": "claro", "blanca": "claro",
-        "marfil": "claro", "crudo": "claro", "beige": "neutro",
-        "arena": "neutro", "camel": "neutro", "cafe": "neutro",
-        "marron": "neutro", "chocolate": "neutro", "gris": "neutro",
-        "azul": "azul", "celeste": "azul", "marino": "azul",
-        "denim": "azul", "rojo": "rojo", "burdeo": "rojo",
-        "vino": "rojo", "rosado": "rosa", "rosa": "rosa",
-        "verde": "verde", "oliva": "verde", "amarillo": "amarillo",
-        "ocre": "amarillo", "naranjo": "naranja", "lila": "violeta",
-        "morado": "violeta",
-    }
-
-    def product_color(product: ProductoVestua) -> str:
-        title = _normalize_search_text(product.titulo)
-        return next((family for term, family in color_terms.items()
-                     if re.search(rf"\b{re.escape(_normalize_search_text(term))}\b", title)), "")
-
     ranked = {}
-    for product in CATALOG_PRODUCTS:
-        reference, _ = _reference_for_listing(product)
-        if reference is None:
+    for product, reference, _, result in _catalog_recommendations(
+        profile, preference
+    ):
+        if reference is None or result is None:
             continue
-        result = _calculate_fit(reference, profile, preference)
         # Se ordenan por mejor calce, sin descartar el resto: las 3 propuestas
         # deben seguir disponibles y mostrar su diagnóstico con transparencia.
         product_type = _normalize_search_text(product.tipo_prenda)
         if product_type in VTON_UPPER_BODY_TYPES:
-            ranked.setdefault("upper", []).append((product, result, product_color(product)))
+            ranked.setdefault("upper", []).append((
+                product,
+                result,
+                _product_color_family(product.titulo),
+            ))
         elif product_type in VTON_LOWER_BODY_TYPES:
-            ranked.setdefault("lower", []).append((product, result, product_color(product)))
+            ranked.setdefault("lower", []).append((
+                product,
+                result,
+                _product_color_family(product.titulo),
+            ))
     for products in ranked.values():
         products.sort(key=lambda item: (
             not isfinite(item[1].puntuacion),
@@ -2925,7 +3143,7 @@ def _fit_information_content() -> str:
     return f"""<div class="fit-info-page">
       <div class="fit-info-hero">
         <span class="eyebrow">Calce · metodología</span>
-        <h1 id="fit-info-title">Cómo comparamos las prendas</h1>
+        <h1 class="page-title" id="fit-info-title">Cómo comparamos las prendas</h1>
         <p>Conoce las medidas, rangos y criterios que usa Calce para ordenar las referencias. El resultado orienta tu elección y no garantiza el calce real.</p>
       </div>
       <section class="fit-info-overview" aria-label="Resumen del cálculo">
@@ -3059,10 +3277,44 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
     favorites_tab_query = dict(query)
     favorites_tab_query["view"] = "favorites"
     favorites_tab_url = "/?" + urlencode(favorites_tab_query)
+    returnable_views = {
+        "storefront", "home", "catalog", "cart", "checkout", "try-on",
+        "profile", "info", "favorites",
+    }
+    return_view = (
+        query.get("return_view", "storefront")
+        if active_view == "account"
+        else active_view
+    )
+    if return_view not in returnable_views:
+        return_view = "storefront"
+    requested_return_to = query.get("return_to", "")
+    parsed_return_to = urlparse(requested_return_to)
+    parsed_return_view = parse_qs(parsed_return_to.query).get("view", [""])[0]
+    if (
+        requested_return_to
+        and not parsed_return_to.scheme
+        and not parsed_return_to.netloc
+        and parsed_return_to.path in {"", "/"}
+        and parsed_return_view in returnable_views
+    ):
+        return_to = requested_return_to
+        return_view = parsed_return_view
+    else:
+        return_query = {"view": return_view}
+        return_query.update(
+            (key, value)
+            for key, value in query.items()
+            if key not in {
+                "view", "auth_mode", "return_view", "return_to", "wizard_step"
+            }
+        )
+        return_to = f"/?{urlencode(return_query)}"
     auth_base_query = {
         "view": "account",
         "wizard_step": "2",
-        "return_view": "storefront",
+        "return_view": return_view,
+        "return_to": return_to,
     }
     auth_base_query["auth_mode"] = "sign-in"
     sign_in_url = f"/?{urlencode(auth_base_query)}"
@@ -3173,9 +3425,6 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
         measurement_fields=_measurement_fields(query),
         wizard_step=wizard_step,
         results_panel_content=results_panel_content,
-        wizard_page_results_hidden=(
-            " hidden" if active_view != "home" or wizard_step != "3" else ""
-        ),
         alternative_recommendations=alternative_recommendations,
         store_recommendations=store_recommendations,
         garment_catalog=garment_catalog,
@@ -3435,12 +3684,12 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
             )
         except (binascii.Error, ValueError):
             self._send_json(
-                {"error": "La foto de Inicio no contiene Base64 válido."}, 400
+                {"error": "La foto seleccionada no contiene Base64 válido."}, 400
             )
             return
         if not person_image:
             self._send_json(
-                {"error": "Selecciona una foto en Inicio."}, 400
+                {"error": "Selecciona una foto."}, 400
             )
             return
         if len(person_image) > MAX_VTON_IMAGE_BYTES:
@@ -3451,7 +3700,7 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
         try:
             person_image = _prepare_rapidapi_image(
                 person_image,
-                "La foto de Inicio",
+                "La foto seleccionada",
             )
         except ValueError as error:
             self._send_json({"error": str(error)}, 400)
@@ -3566,49 +3815,41 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
                 503,
             )
             return
-        if (
-            provider == "automatic"
-            and not RAPIDAPI_KEY
-            and not DATATOBIZ_RAPIDAPI_KEY
-        ):
-            self._send_json(
-                {
-                    "error": (
-                        "Configura RAPIDAPI_KEY o DATATOBIZ_RAPIDAPI_KEY "
-                        "en el servidor."
-                    )
-                },
-                503,
+        automatic_providers = _available_automatic_try_on_providers(
+            selected_products
+        )
+        if provider == "automatic" and not automatic_providers:
+            message = (
+                "No hay proveedores configurados que sean compatibles con "
+                "esta selección."
             )
-            return
-        if (
-            provider == "automatic"
-            and not RAPIDAPI_KEY
-            and DATATOBIZ_RAPIDAPI_KEY
-            and not _supports_datatobiz_fallback(selected_products)
-        ):
-            self._send_json(
-                {
-                    "error": (
-                        "DataToBiz solo admite una prenda superior individual. "
-                        "Configura RAPIDAPI_KEY para probar prendas inferiores "
-                        "o combinaciones."
-                    )
-                },
-                503,
+            if (
+                DATATOBIZ_RAPIDAPI_KEY
+                and not _supports_datatobiz_fallback(selected_products)
+            ):
+                message += (
+                    " DataToBiz solo admite una prenda superior individual."
+                )
+            message += (
+                " Configura las claves de API de los proveedores compatibles "
+                "en el servidor."
             )
+            self._send_json({"error": message}, 503)
             return
 
         if provider == "automatic":
             fallback_limit = (
-                ""
-                if _supports_datatobiz_fallback(selected_products)
-                else (
-                    " DataToBiz solo puede respaldar una prenda superior "
-                    "individual; no admite prendas inferiores, vestidos ni "
-                    "combinaciones."
-                )
+                " Automático intenta en orden los proveedores configurados "
+                "y compatibles."
             )
+            if (
+                DATATOBIZ_RAPIDAPI_KEY
+                and not _supports_datatobiz_fallback(selected_products)
+            ):
+                fallback_limit += (
+                    " DataToBiz solo admite una prenda superior individual; "
+                    "no admite prendas inferiores, vestidos ni combinaciones."
+                )
         elif provider == "rapidapi":
             fallback_limit = (
                 " Modo directo seleccionado; no se intenta DataToBiz."
@@ -3674,28 +3915,66 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
                 )
                 result["detail"] = "Resultado Probador (Try on Clothes Refiner)"
             else:
-                result = _try_on_with_fallback(person_image, selected_products)
+                result = _try_on_with_fallback(
+                    person_image,
+                    selected_products,
+                    gender,
+                )
         except TryOnProvidersError as error:
-            def describe_provider_error(provider_error: Exception) -> str:
-                if isinstance(provider_error, HTTPError):
-                    detail = _rapidapi_http_error_detail(provider_error)
-                    return (
-                        f"HTTP {provider_error.code}: {detail}"
-                        if detail
-                        else f"HTTP {provider_error.code}"
-                    )
-                if isinstance(provider_error, ValueError):
-                    return str(provider_error)[:200]
-                return type(provider_error).__name__
-
             self._send_json(
                 {
                     "error": (
                         "Fallaron ambos proveedores de probador. "
                         f"{error.primary_name}: "
-                        f"{describe_provider_error(error.primary_error)}. "
+                        f"{_describe_try_on_provider_error(error.primary_error)}. "
                         f"{error.fallback_name}: "
-                        f"{describe_provider_error(error.fallback_error)}."
+                        f"{_describe_try_on_provider_error(error.fallback_error)}."
+                    )
+                },
+                502,
+            )
+            return
+        except TryOnAutomaticProvidersError as error:
+            if (
+                len(error.failures) == 1
+                and isinstance(error.failures[0][1], HTTPError)
+                and error.failures[0][1].code == 429
+            ):
+                provider_name, provider_error = error.failures[0]
+                message = (
+                    f"{provider_name} rechazó temporalmente la solicitud "
+                    "(HTTP 429). Puede ser un límite por minuto/segundo o "
+                    "del proveedor, aunque la cuota mensual no esté agotada."
+                )
+                detail = _rapidapi_http_error_detail(provider_error)
+                if detail:
+                    message += f" Detalle: {detail}"
+                retry_after = (
+                    provider_error.headers.get("Retry-After")
+                    if provider_error.headers
+                    else None
+                )
+                if retry_after:
+                    message += f" Reintenta después de: {retry_after}."
+                if (
+                    DATATOBIZ_RAPIDAPI_KEY
+                    and not _supports_datatobiz_fallback(selected_products)
+                ):
+                    message += (
+                        " DataToBiz solo admite una prenda superior individual; "
+                        "no admite prendas inferiores, vestidos ni combinaciones."
+                    )
+                self._send_json({"error": message}, 429)
+                return
+            failures = "; ".join(
+                f"{provider_name}: {_describe_try_on_provider_error(provider_error)}"
+                for provider_name, provider_error in error.failures
+            )
+            self._send_json(
+                {
+                    "error": (
+                        "Fallaron todos los proveedores compatibles del modo "
+                        f"Automático. {failures}"
                     )
                 },
                 502,
