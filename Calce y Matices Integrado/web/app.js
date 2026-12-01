@@ -651,6 +651,18 @@ document.querySelectorAll('[name="bust"], [name="waist"], [name="hip"]')
     renderCart();
   });
 
+  window.addEventListener("calce:clear-shopping-cart", () => {
+    try {
+      localStorage.removeItem(storageKey);
+      items = [];
+      closeRecommendations();
+      renderCart();
+    } catch (error) {
+      if (status) status.textContent = "No se pudo borrar el carrito guardado.";
+      console.error("No se pudo borrar el carrito guardado.", error);
+    }
+  });
+
   window.addEventListener("calce:catalog-cards-rendered", updateAddButtons);
 
   renderCart();
@@ -1141,6 +1153,37 @@ const syncCatalogLinkMeasurements = () => {
     link.href = `${url.pathname}${url.search}${url.hash}`;
   });
 };
+
+const syncCatalogMeasurementForm = measurements => {
+  const form = document.querySelector("[data-catalog-measurement-form]");
+  if (!form) return;
+  let changed = false;
+  Object.entries(measurements).forEach(([name, value]) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return;
+    const field = form.querySelector(`[name="${name}"]`);
+    if (field && field.value !== String(value)) {
+      field.value = String(value);
+      changed = true;
+    }
+  });
+  if (changed) {
+    window.dispatchEvent(new Event("calce:catalog-profile-measurements-loaded"));
+  }
+};
+
+window.addEventListener("calce:catalog-profile-measurements-loaded", () => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("view") !== "try-on") return;
+  const form = document.querySelector("[data-catalog-measurement-form]");
+  if (!form) return;
+  ["bust", "waist", "hip"].forEach(name => {
+    const value = form.querySelector(`[name="${name}"]`)?.value.trim();
+    if (value) params.set(name, value);
+  });
+  const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (nextUrl !== currentUrl) window.location.replace(nextUrl);
+});
 
 document.querySelectorAll('form[action="/"]').forEach(form => {
   const rememberCheckbox = form.querySelector("#remember-me");
@@ -1974,11 +2017,33 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       profileFirstNameInput, profileLastNameInput,
       profilePhoneInput, profileBustInput, profileWaistInput, profileHipInput,
     ].filter(Boolean);
-    const requestedReturnView = new URLSearchParams(window.location.search).get("return_view");
-    let authReturnView = ["storefront", "home", "try-on", "profile", "checkout"].includes(requestedReturnView)
+    const authReturnViews = [
+      "storefront", "home", "catalog", "cart", "checkout", "try-on",
+      "profile", "info", "favorites",
+    ];
+    const authQuery = new URLSearchParams(window.location.search);
+    const requestedReturnView = authQuery.get("return_view");
+    let authReturnView = authReturnViews.includes(requestedReturnView)
       ? requestedReturnView
       : "storefront";
-    let returnToHomeAfterSignIn = false;
+    const safeAuthReturnUrl = value => {
+      if (!value) return "";
+      try {
+        const target = new URL(value, window.location.origin);
+        const targetView = target.searchParams.get("view") || "storefront";
+        if (
+          target.origin !== window.location.origin
+          || target.pathname !== "/"
+          || !authReturnViews.includes(targetView)
+        ) return "";
+        return `${target.pathname}${target.search}${target.hash}`;
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        return "";
+      }
+    };
+    let authReturnUrl = safeAuthReturnUrl(authQuery.get("return_to"))
+      || `/?view=${authReturnView}`;
     let authMode = new URLSearchParams(window.location.search).get("auth_mode") === "sign-up"
       ? "sign-up"
       : "sign-in";
@@ -2300,13 +2365,18 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       });
     };
     const redirectUnauthenticatedView = () => {
-      const view = new URLSearchParams(window.location.search).get("view");
+      const currentUrl = new URLSearchParams(window.location.search);
+      const view = currentUrl.get("view");
       if (!["home", "try-on", "profile"].includes(view)) return;
       authReturnView = view;
+      authReturnUrl = safeAuthReturnUrl(
+        `${window.location.pathname}${window.location.search}${window.location.hash}`,
+      ) || `/?view=${view}`;
       const accountQuery = new URLSearchParams({
         view: "account",
         auth_mode: "sign-in",
         return_view: view,
+        return_to: authReturnUrl,
       });
       window.location.replace(`/?${accountQuery}`);
     };
@@ -2550,6 +2620,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         waist: data.waist,
         hip: data.hip,
       };
+      syncCatalogMeasurementForm(profileMeasures);
       [[profileBustInput, "bust"], [profileWaistInput, "waist"], [profileHipInput, "hip"]]
         .forEach(([input, name]) => {
           if (input) input.value = typeof profileMeasures[name] === "number"
@@ -2621,6 +2692,8 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       if (!user) {
         if (previousUserId) {
           pendingPhotoRemember = false;
+          clearSelectedCatalogGarments();
+          window.dispatchEvent(new Event("calce:clear-shopping-cart"));
           window.dispatchEvent(new CustomEvent("matices:clear-account-data"));
         }
         savedProfileFirstName = "";
@@ -2670,10 +2743,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       }
       finishAuthStateInitialization(true);
       if (new URLSearchParams(window.location.search).get("view") === "account") {
-        window.location.assign(`/?view=${authReturnView}`);
-      } else if (returnToHomeAfterSignIn) {
-        returnToHomeAfterSignIn = false;
-        window.location.assign("/?view=storefront");
+        window.location.assign(authReturnUrl);
       }
     };
     const credentials = () => {
@@ -2705,10 +2775,18 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
     });
     document.querySelectorAll("[data-open-account]").forEach(link => {
       link.addEventListener("click", event => {
-        if (link.dataset.openAccount === "sign-in") {
-          authReturnView = "storefront";
-          returnToHomeAfterSignIn = true;
+        const currentQuery = new URLSearchParams(window.location.search);
+        const currentView = currentQuery.get("view");
+        if (currentView && currentView !== "account" && authReturnViews.includes(currentView)) {
+          authReturnView = currentView;
+          authReturnUrl = safeAuthReturnUrl(
+            `${window.location.pathname}${window.location.search}${window.location.hash}`,
+          ) || `/?view=${currentView}`;
         }
+        const accountUrl = new URL(link.href, window.location.origin);
+        accountUrl.searchParams.set("return_view", authReturnView);
+        accountUrl.searchParams.set("return_to", authReturnUrl);
+        link.href = `${accountUrl.pathname}${accountUrl.search}${accountUrl.hash}`;
         const homePanel = document.querySelector('[data-page-panel="home"]');
         if (homePanel?.hidden) return;
         event.preventDefault();
@@ -2751,6 +2829,11 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       if (!values || !supabaseClient) return;
       signUpButton.disabled = true;
       try {
+        const emailRedirectUrl = new URL("/", window.location.origin);
+        emailRedirectUrl.searchParams.set("view", "account");
+        emailRedirectUrl.searchParams.set("auth_mode", "sign-in");
+        emailRedirectUrl.searchParams.set("return_view", authReturnView);
+        emailRedirectUrl.searchParams.set("return_to", authReturnUrl);
         const { data, error } = await supabaseClient.auth.signUp({
           email: values.email,
           password: values.password,
@@ -2759,10 +2842,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
               first_name: values.firstName,
               last_name: values.lastName,
             },
-            emailRedirectTo: new URL(
-              `/?view=account&auth_mode=sign-in&return_view=${authReturnView}`,
-              window.location.origin,
-            ).toString(),
+            emailRedirectTo: emailRedirectUrl.toString(),
           },
         });
         if (error) {
@@ -3100,6 +3180,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const itemsContainer = catalog.querySelector("[data-catalog-items]");
   const searchForm = catalog.querySelector("[data-catalog-search-form]");
   const searchInput = searchForm?.querySelector("[data-catalog-search]");
+  const storeFilter = catalog.querySelector("[data-catalog-store-filter]");
   const typeFilter = catalog.querySelector("[data-catalog-type-filter]");
   const sizeFilter = catalog.querySelector("[data-catalog-size-filter]");
   const brandFilter = catalog.querySelector("[data-catalog-brand-filter]");
@@ -3146,7 +3227,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   }
 
   if (
-    !sortSelect || !itemsContainer || !searchInput ||
+    !sortSelect || !itemsContainer || !searchInput || !storeFilter ||
     !searchForm || !typeFilter || !sizeFilter || !brandFilter ||
     !minPriceFilter || !maxPriceFilter || !resultCount ||
     !selectionStatus || !tryOnButton ||
@@ -3162,7 +3243,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   let requestNumber = 0;
   let activeController;
   let searchTimer;
-  let pendingParisSizeSelection = null;
+  let pendingCatalogSizeSelection = null;
 
   const updateSelection = () => {
     const count = selectedCatalogGarments.size;
@@ -3177,6 +3258,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
 
   const updateFilterSummary = () => {
     const activeFilters = [
+      storeFilter,
       typeFilter,
       sizeFilter,
       brandFilter,
@@ -3205,9 +3287,13 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const updateHeading = () => {
     if (!heading) return;
     const searchTerm = searchInput.value.trim();
+    heading.classList.toggle(
+      "catalog-heading-title--search",
+      Boolean(searchTerm),
+    );
     heading.textContent = searchTerm
       ? `Tus resultados de búsqueda para ${searchTerm}`
-      : "Catálogo completo de prendas";
+      : "Catálogo";
   };
 
   const updateResultTotal = total => {
@@ -3231,6 +3317,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
         catalogSelectionStorageKey,
         JSON.stringify(Array.from(selectedCatalogGarments.values())),
       );
+      window.dispatchEvent(new Event("calce:catalog-selection-updated"));
       return true;
     } catch (error) {
       if (previousProduct) {
@@ -3244,7 +3331,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   };
 
-  const selectedParisSize = () => {
+  const selectedCatalogSize = () => {
     if (!parisSizeSelectField?.hidden) {
       const selectedOption = parisSizeSelect?.selectedOptions[0];
       return selectedOption && !selectedOption.disabled
@@ -3254,14 +3341,14 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (!parisSizeTextField?.hidden) return parisSizeTextInput?.value.trim() || "";
     return "";
   };
-  const updateParisSizeConfirmButton = () => {
+  const updateCatalogSizeConfirmButton = () => {
     if (parisSizeConfirmButton) {
-      parisSizeConfirmButton.disabled = !selectedParisSize();
+      parisSizeConfirmButton.disabled = !selectedCatalogSize();
     }
   };
-  const openParisSizeDialog = (checkbox, sizeInput, confirmSelection) => {
+  const openCatalogSizeDialog = (checkbox, sizeInput, confirmSelection) => {
     if (!parisSizeDialog || !parisSizeSelect || !parisSizeTextInput || !sizeInput) {
-      resultCount.textContent = "No se pudo abrir la selección de talla para París.";
+      resultCount.textContent = "No se pudo abrir la selección de talla.";
       return false;
     }
     const availableOptions = sizeInput.tagName === "SELECT"
@@ -3289,35 +3376,35 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
           ? ""
           : "No hay tallas con stock disponibles.";
     }
-    pendingParisSizeSelection = { checkbox, confirmSelection };
-    updateParisSizeConfirmButton();
+    pendingCatalogSizeSelection = { checkbox, confirmSelection };
+    updateCatalogSizeConfirmButton();
     parisSizeDialog.showModal();
     (hasAvailableSizes ? parisSizeSelect : parisSizeTextInput).focus();
     return true;
   };
   parisSizeSelect?.addEventListener("change", () => {
     if (parisSizeStatus) parisSizeStatus.textContent = "";
-    updateParisSizeConfirmButton();
+    updateCatalogSizeConfirmButton();
   });
-  parisSizeTextInput?.addEventListener("input", updateParisSizeConfirmButton);
+  parisSizeTextInput?.addEventListener("input", updateCatalogSizeConfirmButton);
   parisSizeConfirmButton?.addEventListener("click", () => {
-    const selectedSize = selectedParisSize();
-    if (!pendingParisSizeSelection) return;
+    const selectedSize = selectedCatalogSize();
+    if (!pendingCatalogSizeSelection) return;
     if (!selectedSize) {
       if (parisSizeStatus) parisSizeStatus.textContent = "Selecciona o escribe una talla.";
       return;
     }
-    const pendingSelection = pendingParisSizeSelection;
-    pendingParisSizeSelection = null;
+    const pendingSelection = pendingCatalogSizeSelection;
+    pendingCatalogSizeSelection = null;
     pendingSelection.confirmSelection(selectedSize);
     parisSizeDialog?.close();
   });
   parisSizeCloseButton?.addEventListener("click", () => parisSizeDialog?.close());
   parisSizeCancelButton?.addEventListener("click", () => parisSizeDialog?.close());
   parisSizeDialog?.addEventListener("close", () => {
-    if (pendingParisSizeSelection) {
-      pendingParisSizeSelection.checkbox.checked = false;
-      pendingParisSizeSelection = null;
+    if (pendingCatalogSizeSelection) {
+      pendingCatalogSizeSelection.checkbox.checked = false;
+      pendingCatalogSizeSelection = null;
     }
     if (parisSizeSelectField) parisSizeSelectField.hidden = true;
     if (parisSizeTextField) parisSizeTextField.hidden = true;
@@ -3393,9 +3480,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
         const selectedUrl = productLink.href;
         const previousProduct = selectedCatalogGarments.get(selectedUrl);
         if (checkbox.checked) {
-          if (item.dataset.catalogStore === "Paris") {
+          if (item.dataset.catalogStore !== "Vestua") {
             checkbox.checked = false;
-            openParisSizeDialog(
+            openCatalogSizeDialog(
               checkbox,
               sizeInput,
               selectedSize => {
@@ -3461,6 +3548,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (image.complete && image.naturalWidth === 0) image.dispatchEvent(new Event("error"));
   };
   catalog.querySelectorAll("[data-catalog-card]").forEach(bindCard);
+  document.querySelectorAll(
+    '[data-try-on-recommendations-outfits] [data-catalog-card]',
+  ).forEach(bindCard);
   updateSelection();
 
   const loadPage = async page => {
@@ -3469,6 +3559,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     activeController = new AbortController();
     const params = new URLSearchParams(window.location.search);
     params.set("search", searchInput.value.trim());
+    params.set("store", storeFilter.value);
     params.set("type", typeFilter.value);
     params.set("size", sizeFilter.value);
     params.set("brand", brandFilter.value);
@@ -3486,7 +3577,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       }
       const data = await readJsonResponse(response, "Catálogo");
       if (requestId !== requestNumber) return;
-      for (const key of ["search", "type", "size", "brand", "min_price", "max_price"]) {
+      for (const key of [
+        "search", "store", "type", "size", "brand", "min_price", "max_price",
+      ]) {
         if (!params.get(key)?.trim()) params.delete(key);
       }
       window.history.replaceState(
@@ -3517,8 +3610,34 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   };
 
+  window.addEventListener("calce:catalog-profile-measurements-loaded", () => {
+    if (!catalogViewActive) return;
+    const measurementForm = catalog.querySelector(
+      "[data-catalog-measurement-form]",
+    );
+    if (!measurementForm) return;
+    const params = new URLSearchParams(window.location.search);
+    ["bust", "waist", "hip"].forEach(name => {
+      const value = measurementForm.querySelector(`[name="${name}"]`)?.value.trim();
+      if (value) params.set(name, value);
+    });
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}?${params.toString()}${window.location.hash}`,
+    );
+    loadPage(0);
+  });
+
   sortSelect.addEventListener("change", () => loadPage(0));
-  [typeFilter, sizeFilter, brandFilter, minPriceFilter, maxPriceFilter].forEach(filter => {
+  [
+    storeFilter,
+    typeFilter,
+    sizeFilter,
+    brandFilter,
+    minPriceFilter,
+    maxPriceFilter,
+  ].forEach(filter => {
     filter.addEventListener("change", () => {
       updateFilterSummary();
       if (!validateCatalogPriceRange()) return;
@@ -3535,9 +3654,30 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   closeFiltersButton?.addEventListener("click", () => filtersDialog?.close());
   applyFiltersButton?.addEventListener("click", () => filtersDialog?.close());
   clearFiltersButton?.addEventListener("click", () => {
-    [typeFilter, sizeFilter, brandFilter, minPriceFilter, maxPriceFilter].forEach(filter => {
+    [
+      storeFilter,
+      typeFilter,
+      sizeFilter,
+      brandFilter,
+      minPriceFilter,
+      maxPriceFilter,
+    ].forEach(filter => {
       filter.value = "";
     });
+    const measurementForm = catalog.querySelector(
+      "[data-catalog-measurement-form]",
+    );
+    ["bust", "waist", "hip"].forEach(name => {
+      const field = measurementForm?.querySelector(`[name="${name}"]`);
+      if (field) field.value = "";
+    });
+    const params = new URLSearchParams(window.location.search);
+    ["bust", "waist", "hip"].forEach(name => params.delete(name));
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}?${params.toString()}${window.location.hash}`,
+    );
     validateCatalogPriceRange();
     updateFilterSummary();
     loadPage(0);
@@ -3581,7 +3721,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     const photoSaved = await tryOnPhotoSavePromise;
     if (!photoSaved) {
       resultCount.textContent =
-        "No se pudo preparar la foto para el Probador. Vuelve a Inicio y selecciónala nuevamente.";
+        "No se pudo preparar la foto para el Probador. Elige otra en la pestaña Probador.";
       updateSelection();
       return;
     }
@@ -3623,6 +3763,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const fileInput = document.getElementById("matices-photo-input");
   const preview = document.getElementById("matices-preview");
   const previewBox = document.getElementById("matices-preview-box");
+  const photoActions = wizard.querySelector("[data-photo-actions]");
   const removePhotoButton = wizard.querySelector("[data-photo-remove]");
   const status = document.getElementById("matices-status");
   const nextButton = document.getElementById("matices-next-step");
@@ -3690,8 +3831,49 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const tryOnTooltipImage = tryOnPanel?.querySelector("[data-vton-tooltip-image]");
   const tryOnTooltipTitle = tryOnPanel?.querySelector("[data-vton-tooltip-title]");
   const tryOnPersonPreview = tryOnPanel?.querySelector("[data-vton-person-preview]");
+  const tryOnRemovePhotoButton = tryOnPanel?.querySelector("[data-vton-photo-remove]");
   const tryOnPersonEmpty = tryOnPanel?.querySelector("[data-vton-person-empty]");
+  const tryOnPhotoActions = tryOnPanel?.querySelector("[data-vton-photo-actions]");
+  const tryOnCameraOpenButton = tryOnPanel?.querySelector("[data-vton-camera-open]");
+  const tryOnCameraPanel = tryOnPanel?.querySelector("[data-vton-camera-panel]");
+  const tryOnCameraVideo = tryOnPanel?.querySelector("[data-vton-camera-video]");
+  const tryOnCameraCaptureButton = tryOnPanel?.querySelector("[data-vton-camera-capture]");
+  const tryOnCameraCancelButton = tryOnPanel?.querySelector("[data-vton-camera-cancel]");
+  const tryOnGalleryPhotoInput = tryOnPanel?.querySelector("[data-vton-gallery-photo]");
   const tryOnGenerateButton = tryOnPanel?.querySelector("[data-vton-generate]");
+  const tryOnSaveOutfitButton = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit]",
+  );
+  const tryOnOpenSavedOutfitsButton = tryOnPanel?.querySelector(
+    "[data-vton-open-saved-outfits]",
+  );
+  const tryOnSavedOutfitCount = tryOnPanel?.querySelector(
+    "[data-vton-saved-outfit-count]",
+  );
+  const tryOnSaveOutfitDialog = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-dialog]",
+  );
+  const tryOnSaveOutfitForm = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-form]",
+  );
+  const tryOnSaveOutfitName = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-form] [name=\"name\"]",
+  );
+  const tryOnSaveOutfitStatus = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-status]",
+  );
+  const tryOnSavedOutfitsDialog = tryOnPanel?.querySelector(
+    "[data-vton-saved-outfits-dialog]",
+  );
+  const tryOnSavedOutfitsList = tryOnPanel?.querySelector(
+    "[data-vton-saved-outfits-list]",
+  );
+  const tryOnSavedOutfitsEmpty = tryOnPanel?.querySelector(
+    "[data-vton-saved-outfits-empty]",
+  );
+  const tryOnSavedOutfitsStatus = tryOnPanel?.querySelector(
+    "[data-vton-saved-outfits-status]",
+  );
   const tryOnStatus = tryOnPanel?.querySelector("[data-vton-status]");
   const tryOnResult = tryOnPanel?.querySelector("[data-vton-result]");
   const tryOnResultImage = tryOnPanel?.querySelector("[data-vton-result-image]");
@@ -3701,7 +3883,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   );
   let activeTryOnRecommendations = [];
   let activeTryOnRecommendationPage = 0;
-  const tryOnRecommendationsPerPage = 2;
+  const tryOnRecommendationsPerPage = 1;
   const showTryOnRecommendationPage = page => {
     if (!activeTryOnRecommendations.length) return;
     const pageCount = Math.ceil(
@@ -3737,7 +3919,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const updateTryOnProviderHelp = () => {
     if (!tryOnProviderSelect || !tryOnProviderHelp) return;
     const helpText = {
-      automatic: "Intenta Try on Clothes Pro y, si falla, DataToBiz para una prenda superior.",
+      automatic: "Prueba en orden los proveedores configurados y compatibles con tus prendas.",
       rapidapi: "Usa Try on Clothes Pro directamente; no activa un proveedor alternativo.",
       datatobiz: "DataToBiz admite una sola prenda superior.",
       diffusion: "Try-On Diffusion procesa una prenda por solicitud; no combina prendas.",
@@ -3762,7 +3944,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   let currentPalette = [];
   let currentStep = 1;
   let selectedPhoto = null;
+  let tryOnPhotoDismissed = false;
   let cameraStream = null;
+  let tryOnCameraStream = null;
   let tryOnPageInitialized = false;
   let tryOnPersonObjectUrl;
   let tryOnProductsController;
@@ -3781,6 +3965,213 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const selectedTryOnProductOptions = () => Array.from(
     tryOnProductSelect?.selectedOptions || [],
   ).filter(option => option.value);
+  const updateTryOnSaveOutfitButton = () => {
+    if (tryOnSaveOutfitButton) {
+      tryOnSaveOutfitButton.disabled = selectedTryOnProductOptions().length === 0;
+    }
+  };
+
+  const savedOutfitsStorageKey = "calce-saved-outfits";
+  const normalizeSavedOutfitProduct = product => {
+    if (!product || typeof product.product_url !== "string") return null;
+    let productUrl;
+    try {
+      productUrl = new URL(product.product_url);
+    } catch (error) {
+      if (error instanceof TypeError) return null;
+      throw error;
+    }
+    if (!["http:", "https:"].includes(productUrl.protocol)) return null;
+
+    let imageUrl = "";
+    if (typeof product.image_url === "string" && product.image_url) {
+      try {
+        const parsedImageUrl = new URL(product.image_url);
+        if (parsedImageUrl.protocol === "https:") imageUrl = parsedImageUrl.href;
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+      }
+    }
+    return {
+      product_url: productUrl.href,
+      image_url: imageUrl,
+      store: typeof product.store === "string" ? product.store : "",
+      brand: typeof product.brand === "string" ? product.brand : "",
+      title: typeof product.title === "string" ? product.title : "Prenda guardada",
+      size: typeof product.size === "string" ? product.size : "",
+      selected_size: typeof product.selected_size === "string"
+        ? product.selected_size
+        : "",
+      quantity: Number.isSafeInteger(product.quantity) && product.quantity > 0
+        ? product.quantity
+        : 1,
+      price_clp: Number.isFinite(product.price_clp) ? product.price_clp : null,
+      category: typeof product.category === "string" ? product.category : "",
+    };
+  };
+  const normalizeSavedOutfit = outfit => {
+    if (
+      !outfit
+      || typeof outfit.id !== "string"
+      || typeof outfit.name !== "string"
+      || !Array.isArray(outfit.products)
+    ) return null;
+    const products = outfit.products
+      .map(normalizeSavedOutfitProduct)
+      .filter(Boolean);
+    const name = outfit.name.trim().slice(0, 60);
+    if (!name || !products.length) return null;
+    return {
+      id: outfit.id,
+      name,
+      saved_at: typeof outfit.saved_at === "string" ? outfit.saved_at : "",
+      products,
+    };
+  };
+  const reportSavedOutfitError = (message, error) => {
+    if (tryOnSaveOutfitStatus) tryOnSaveOutfitStatus.textContent = message;
+    if (tryOnSavedOutfitsStatus) tryOnSavedOutfitsStatus.textContent = message;
+    if (tryOnStatus) tryOnStatus.textContent = message;
+    console.error(message, error);
+  };
+  const readSavedOutfits = () => {
+    try {
+      const saved = localStorage.getItem(savedOutfitsStorageKey);
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) {
+        throw new TypeError("Los conjuntos guardados no tienen el formato esperado.");
+      }
+      const outfits = parsed.map(normalizeSavedOutfit).filter(Boolean);
+      if (outfits.length !== parsed.length) {
+        console.warn("Se omitieron conjuntos guardados con datos incompletos.");
+      }
+      return outfits;
+    } catch (error) {
+      reportSavedOutfitError(
+        "No se pudieron leer los conjuntos guardados en este navegador.",
+        error,
+      );
+      return [];
+    }
+  };
+  let savedOutfits = readSavedOutfits();
+  const updateSavedOutfitCount = () => {
+    if (tryOnSavedOutfitCount) {
+      tryOnSavedOutfitCount.textContent = String(savedOutfits.length);
+    }
+  };
+  const persistSavedOutfits = nextOutfits => {
+    try {
+      localStorage.setItem(savedOutfitsStorageKey, JSON.stringify(nextOutfits));
+    } catch (error) {
+      reportSavedOutfitError(
+        "No se pudieron guardar los conjuntos. Revisa el espacio disponible en este navegador.",
+        error,
+      );
+      return false;
+    }
+    savedOutfits = nextOutfits;
+    updateSavedOutfitCount();
+    return true;
+  };
+  const renderSavedOutfits = () => {
+    if (!tryOnSavedOutfitsList) return;
+    tryOnSavedOutfitsList.replaceChildren();
+    savedOutfits.forEach(outfit => {
+      const card = document.createElement("article");
+      card.className = "saved-outfit-card";
+      const title = document.createElement("h3");
+      title.textContent = outfit.name;
+      const savedAt = document.createElement("p");
+      const savedDate = new Date(outfit.saved_at);
+      savedAt.textContent = Number.isNaN(savedDate.getTime())
+        ? `${outfit.products.length} ${outfit.products.length === 1 ? "prenda" : "prendas"}`
+        : `Guardado el ${savedDate.toLocaleDateString("es-CL")} · ${outfit.products.length} ${outfit.products.length === 1 ? "prenda" : "prendas"}`;
+      const products = document.createElement("ul");
+      outfit.products.forEach(product => {
+        const productItem = document.createElement("li");
+        productItem.textContent = [product.store, product.brand, product.title]
+          .filter(Boolean)
+          .join(" · ");
+        products.append(productItem);
+      });
+      const actions = document.createElement("div");
+      actions.className = "saved-outfit-card-actions";
+      const loadButton = document.createElement("button");
+      loadButton.className = "matices-button matices-button-primary";
+      loadButton.type = "button";
+      loadButton.textContent = "Cargar conjunto";
+      loadButton.addEventListener("click", async () => {
+        loadButton.disabled = true;
+        try {
+          sessionStorage.setItem(
+            catalogSelectionStorageKey,
+            JSON.stringify(outfit.products),
+          );
+          await loadInitialTryOnProducts();
+          const selectedUrls = new Set(
+            outfit.products.map(product => product.product_url),
+          );
+          const availableUrls = new Set(
+            Array.from(tryOnProductSelect?.options || [], option => option.value),
+          );
+          const loadedUrls = Array.from(selectedUrls)
+            .filter(productUrl => availableUrls.has(productUrl));
+          if (!loadedUrls.length) {
+            throw new Error("No se pudieron recuperar las prendas de este conjunto.");
+          }
+          const loadedSelection = new Set(loadedUrls);
+          Array.from(tryOnProductSelect.options).forEach(option => {
+            option.selected = loadedSelection.has(option.value);
+          });
+          tryOnProductList?.querySelectorAll("[data-vton-product-option]")
+            .forEach(button => {
+              button.setAttribute(
+                "aria-pressed",
+                String(loadedSelection.has(button.dataset.productUrl)),
+              );
+            });
+          tryOnProductSelect.dispatchEvent(new Event("change", { bubbles: true }));
+          selectedTryOnCartUrls.clear();
+          loadedUrls.forEach(productUrl => selectedTryOnCartUrls.add(productUrl));
+          tryOnCartChoicesInitialized = true;
+          updateTryOnCartChoiceConfirmation();
+          if (tryOnCartChoiceDialog?.open) renderTryOnCartChoices();
+          tryOnSavedOutfitsDialog?.close();
+          if (tryOnStatus) {
+            tryOnStatus.textContent = `Se cargó el conjunto «${outfit.name}».`;
+          }
+        } catch (error) {
+          reportSavedOutfitError(
+            "No se pudo cargar el conjunto. Inténtalo nuevamente.",
+            error,
+          );
+        } finally {
+          loadButton.disabled = false;
+        }
+      });
+      const deleteButton = document.createElement("button");
+      deleteButton.className = "matices-button saved-outfit-delete";
+      deleteButton.type = "button";
+      deleteButton.textContent = "Eliminar";
+      deleteButton.addEventListener("click", () => {
+        const nextOutfits = savedOutfits.filter(item => item.id !== outfit.id);
+        if (!persistSavedOutfits(nextOutfits)) return;
+        renderSavedOutfits();
+        if (tryOnSavedOutfitsStatus) {
+          tryOnSavedOutfitsStatus.textContent = `Se eliminó «${outfit.name}».`;
+        }
+      });
+      actions.append(loadButton, deleteButton);
+      card.append(title, savedAt, products, actions);
+      tryOnSavedOutfitsList.append(card);
+    });
+    if (tryOnSavedOutfitsEmpty) {
+      tryOnSavedOutfitsEmpty.hidden = savedOutfits.length > 0;
+    }
+  };
+  updateSavedOutfitCount();
 
   const updateTryOnCartTotal = () => {
     if (!tryOnCartTotal) return;
@@ -4037,18 +4428,25 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const syncTryOnPhoto = () => {
     if (tryOnPersonObjectUrl) URL.revokeObjectURL(tryOnPersonObjectUrl);
     tryOnPersonObjectUrl = null;
-    if (!selectedPhoto) {
+    const photoForTryOn = selectedPhoto && !tryOnPhotoDismissed
+      ? selectedPhoto
+      : null;
+    if (!photoForTryOn) {
       tryOnPersonPreview.hidden = true;
       tryOnPersonPreview.removeAttribute("src");
       tryOnPersonEmpty.hidden = false;
+      if (tryOnPhotoActions) tryOnPhotoActions.hidden = false;
+      if (tryOnRemovePhotoButton) tryOnRemovePhotoButton.hidden = true;
       if (tryOnGenerateButton) tryOnGenerateButton.disabled = true;
       return;
     }
 
-    tryOnPersonObjectUrl = URL.createObjectURL(selectedPhoto);
+    tryOnPersonObjectUrl = URL.createObjectURL(photoForTryOn);
     tryOnPersonPreview.src = tryOnPersonObjectUrl;
     tryOnPersonPreview.hidden = false;
     tryOnPersonEmpty.hidden = true;
+    if (tryOnPhotoActions) tryOnPhotoActions.hidden = true;
+    if (tryOnRemovePhotoButton) tryOnRemovePhotoButton.hidden = false;
     if (tryOnGenerateButton) {
       tryOnGenerateButton.disabled = selectedTryOnProductOptions().length === 0;
     }
@@ -4106,10 +4504,38 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (
       tryOnGarmentTooltip &&
       !tryOnGarmentTooltip.hidden &&
-      !target?.closest(".try-on-product-row")
+      !target?.closest(
+        ".try-on-product-row, [data-try-on-recommendations-outfits] .catalog-product-link",
+      )
     ) {
       hideTryOnGarmentTooltip();
     }
+  });
+
+  tryOnRecommendationCards.forEach(card => {
+    card.querySelectorAll(".catalog-product-link").forEach(imageLink => {
+      const image = imageLink.querySelector(".catalog-image");
+      const productCard = imageLink.closest(".catalog-item");
+      const title = productCard?.querySelector(".catalog-item-info h3")
+        ?.textContent.trim();
+      if (!image || !title) return;
+
+      imageLink.dataset.imageUrl = image.currentSrc || image.src;
+      imageLink.dataset.title = title;
+      imageLink.setAttribute("aria-describedby", "vton-garment-tooltip");
+      imageLink.addEventListener("pointerenter", event => {
+        showTryOnGarmentTooltip(imageLink, event.clientX, event.clientY);
+      });
+      imageLink.addEventListener("pointermove", event => {
+        showTryOnGarmentTooltip(imageLink, event.clientX, event.clientY);
+      });
+      imageLink.addEventListener("pointerleave", hideTryOnGarmentTooltip);
+      imageLink.addEventListener("focus", () => {
+        const bounds = imageLink.getBoundingClientRect();
+        showTryOnGarmentTooltip(imageLink, bounds.right, bounds.top);
+      });
+      imageLink.addEventListener("blur", hideTryOnGarmentTooltip);
+    });
   });
 
   const renderTryOnProductOptions = (catalogProducts, emptyMessage) => {
@@ -4311,19 +4737,19 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   };
 
   const loadInitialTryOnProducts = async () => {
+    tryOnProductsController?.abort();
     const savedProducts = readSelectedCatalogGarments();
     const productsNeedingMetadata = savedProducts.filter(
       product => !product.category || !Number.isFinite(product.price_clp),
     );
     if (!productsNeedingMetadata.length) {
       renderTryOnProductOptions(
-        [],
+        savedProducts,
         "Selecciona una prenda desde Catálogo",
       );
       return;
     }
 
-    tryOnProductsController?.abort();
     tryOnProductsController = new AbortController();
     const params = new URLSearchParams();
     productsNeedingMetadata.slice(0, 24).forEach(product => {
@@ -4352,6 +4778,94 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   };
 
+  tryOnSaveOutfitButton?.addEventListener("click", () => {
+    if (!selectedTryOnProductOptions().length) {
+      if (tryOnStatus) tryOnStatus.textContent = "Selecciona al menos una prenda para guardar un conjunto.";
+      return;
+    }
+    if (tryOnSaveOutfitStatus) tryOnSaveOutfitStatus.textContent = "";
+    if (tryOnSaveOutfitName) tryOnSaveOutfitName.value = "";
+    tryOnSaveOutfitDialog?.showModal();
+    tryOnSaveOutfitName?.focus();
+  });
+  tryOnSaveOutfitForm?.addEventListener("submit", event => {
+    event.preventDefault();
+    const name = tryOnSaveOutfitName?.value.trim() || "";
+    if (!name) {
+      if (tryOnSaveOutfitStatus) {
+        tryOnSaveOutfitStatus.textContent = "Escribe un nombre para el conjunto.";
+      }
+      tryOnSaveOutfitName?.focus();
+      return;
+    }
+    const selectedUrls = new Set(
+      selectedTryOnProductOptions().map(option => option.value),
+    );
+    const selectedProducts = tryOnCartProducts
+      .filter(product => selectedUrls.has(product.product_url))
+      .map(normalizeSavedOutfitProduct)
+      .filter(Boolean);
+    if (!selectedProducts.length || selectedProducts.length !== selectedUrls.size) {
+      reportSavedOutfitError(
+        "No se pudieron identificar todas las prendas seleccionadas. Recarga el Probador e inténtalo nuevamente.",
+        new Error("La selección del Probador no coincide con sus productos cargados."),
+      );
+      return;
+    }
+    const outfit = normalizeSavedOutfit({
+      id: window.crypto?.randomUUID?.()
+        || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      name,
+      saved_at: new Date().toISOString(),
+      products: selectedProducts,
+    });
+    if (!outfit) {
+      reportSavedOutfitError(
+        "No se pudo preparar el conjunto seleccionado.",
+        new Error("El conjunto no contiene prendas válidas."),
+      );
+      return;
+    }
+    if (!persistSavedOutfits([outfit, ...savedOutfits])) return;
+    renderSavedOutfits();
+    tryOnSaveOutfitDialog?.close();
+    tryOnSaveOutfitForm.reset();
+    if (tryOnStatus) tryOnStatus.textContent = `Se guardó el conjunto «${outfit.name}».`;
+  });
+  tryOnPanel?.querySelector("[data-vton-save-outfit-close]")
+    ?.addEventListener("click", () => tryOnSaveOutfitDialog?.close());
+  tryOnPanel?.querySelector("[data-vton-save-outfit-cancel]")
+    ?.addEventListener("click", () => tryOnSaveOutfitDialog?.close());
+  tryOnSaveOutfitDialog?.addEventListener("click", event => {
+    if (event.target === tryOnSaveOutfitDialog) tryOnSaveOutfitDialog.close();
+  });
+  tryOnOpenSavedOutfitsButton?.addEventListener("click", () => {
+    renderSavedOutfits();
+    if (tryOnSavedOutfitsStatus) tryOnSavedOutfitsStatus.textContent = "";
+    tryOnSavedOutfitsDialog?.showModal();
+  });
+  tryOnPanel?.querySelector("[data-vton-saved-outfits-close]")
+    ?.addEventListener("click", () => tryOnSavedOutfitsDialog?.close());
+  tryOnSavedOutfitsDialog?.addEventListener("click", event => {
+    if (event.target === tryOnSavedOutfitsDialog) tryOnSavedOutfitsDialog.close();
+  });
+  updateTryOnSaveOutfitButton();
+
+  window.addEventListener("calce:catalog-selection-updated", () => {
+    void loadInitialTryOnProducts();
+  });
+
+  window.addEventListener("calce:catalog-selection-cleared", () => {
+    selectedTryOnCartUrls.clear();
+    tryOnCartChoicesInitialized = true;
+    tryOnCartProducts = [];
+    tryOnCartChoiceDialog?.close();
+    tryOnPaymentChoiceDialog?.close();
+    updateTryOnCartLink();
+    updateTryOnCartTotal();
+    void loadInitialTryOnProducts();
+  });
+
   tryOnLink?.addEventListener("click", async event => {
     event.preventDefault();
     await tryOnPhotoSavePromise;
@@ -4361,9 +4875,12 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   tryOnProductSelect?.addEventListener("change", () => {
     if (tryOnGenerateButton) {
       tryOnGenerateButton.disabled = (
-        !selectedPhoto || selectedTryOnProductOptions().length === 0
+        !selectedPhoto
+        || tryOnPhotoDismissed
+        || selectedTryOnProductOptions().length === 0
       );
     }
+    updateTryOnSaveOutfitButton();
     tryOnResult.hidden = true;
   });
 
@@ -4383,12 +4900,12 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
           } else {
             await removeTryOnPhotoForSession();
             tryOnStatus.textContent =
-              "La foto de Inicio venció o no se pudo leer. Selecciona una foto nueva.";
+              "La foto guardada venció o no se pudo leer. Toma o elige otra aquí.";
           }
         }
       } catch (error) {
         tryOnStatus.textContent =
-          "No se pudo recuperar la foto para el Probador. Vuelve a Inicio y selecciónala nuevamente.";
+          "No se pudo recuperar la foto. Usa los botones para tomar o elegir otra.";
         console.error("No se pudo recuperar la foto de la sesión.", error);
       }
       syncTryOnPhoto();
@@ -4456,8 +4973,8 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       console.error("No se encontró el selector de prendas del Probador.");
       return;
     }
-    if (!selectedPhoto || !productUrls.length) {
-      tryOnStatus.textContent = "Selecciona una foto en Inicio y al menos una prenda.";
+    if (!selectedPhoto || tryOnPhotoDismissed || !productUrls.length) {
+      tryOnStatus.textContent = "Selecciona una foto y al menos una prenda.";
       return;
     }
     if (selectedPhoto.size > 10 * 1024 * 1024) {
@@ -4482,7 +4999,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       }
       const personImageBase64 = await fileAsBase64(optimizedPhoto);
       const providerStatus = {
-        automatic: "Generando la prueba virtual…",
+        automatic: "Probando los proveedores disponibles en orden…",
         rapidapi: "Generando con Try on Clothes Pro…",
         datatobiz: "Generando directamente con DataToBiz…",
         diffusion: "Generando directamente con Try-On Diffusion…",
@@ -4543,7 +5060,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       window.clearTimeout(timeout);
       if (tryOnGenerateButton) {
         tryOnGenerateButton.disabled = (
-          !selectedPhoto || selectedTryOnProductOptions().length === 0
+          !selectedPhoto
+          || tryOnPhotoDismissed
+          || selectedTryOnProductOptions().length === 0
         );
       }
     }
@@ -4736,8 +5255,17 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (cameraButton) cameraButton.disabled = false;
   };
 
+  const stopTryOnCamera = () => {
+    tryOnCameraStream?.getTracks().forEach(track => track.stop());
+    tryOnCameraStream = null;
+    if (tryOnCameraVideo) tryOnCameraVideo.srcObject = null;
+    if (tryOnCameraPanel) tryOnCameraPanel.hidden = true;
+    if (tryOnCameraOpenButton) tryOnCameraOpenButton.disabled = false;
+  };
+
   const showSelectedPhoto = (file, persist = true, resetAnalysis = true) => {
     selectedPhoto = file;
+    tryOnPhotoDismissed = false;
     tryOnPhotoSavePromise = saveTryOnPhotoForSession(file)
       .then(() => true)
       .catch(error => {
@@ -4765,6 +5293,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     reader.onload = () => {
       preview.src = reader.result;
       previewBox.hidden = false;
+      if (photoActions) photoActions.hidden = true;
       rememberRow.hidden = false;
       nextButton.disabled = false;
       setStatus("");
@@ -4773,7 +5302,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     reader.onerror = () => {
       selectedPhoto = null;
       previewBox.hidden = true;
+      if (photoActions) photoActions.hidden = false;
       rememberRow.hidden = true;
+      syncTryOnPhoto();
       setStatus("No se pudo mostrar la foto. Intenta seleccionarla nuevamente.");
     };
     reader.readAsDataURL(file);
@@ -4795,6 +5326,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const removeSelectedPhoto = () => {
     window.dispatchEvent(new CustomEvent("matices:photo-removed"));
     selectedPhoto = null;
+    tryOnPhotoDismissed = false;
     syncTryOnPhoto();
     removeTryOnPhotoForSession().catch(error => {
       console.error("No se pudo eliminar la foto temporal del Probador.", error);
@@ -4802,6 +5334,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (fileInput) fileInput.value = "";
     if (preview) preview.removeAttribute("src");
     if (previewBox) previewBox.hidden = true;
+    if (photoActions) photoActions.hidden = false;
     if (rememberRow) rememberRow.hidden = true;
     if (rememberBox) rememberBox.checked = false;
     if (rememberStatus) rememberStatus.textContent = "Eliminando la foto guardada…";
@@ -4830,6 +5363,15 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     setStatus("Imagen eliminada. Puedes elegir o tomar otra foto.");
   };
 
+  const dismissTryOnPhoto = () => {
+    tryOnPhotoDismissed = true;
+    if (tryOnResult) tryOnResult.hidden = true;
+    if (tryOnResultImage) tryOnResultImage.removeAttribute("src");
+    if (tryOnResultStatus) tryOnResultStatus.textContent = "";
+    if (tryOnStatus) tryOnStatus.textContent = "";
+    syncTryOnPhoto();
+  };
+
   window.addEventListener("matices:clear-account-data", () => {
     removeSelectedPhoto();
   });
@@ -4854,8 +5396,6 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     panels.forEach(panel => {
       panel.hidden = Number(panel.dataset.wizardPanel) !== currentStep;
     });
-    const resultsPanel = document.querySelector(".wizard-page-results");
-    if (resultsPanel) resultsPanel.hidden = currentStep !== panels.length;
     if (stepInput) stepInput.value = String(currentStep);
     updateProgress(currentStep);
     accountLinks.forEach(link => link.removeAttribute("aria-current"));
@@ -4872,8 +5412,6 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       panel.hidden = true;
     });
     accountPanel.hidden = false;
-    const resultsPanel = document.querySelector(".wizard-page-results");
-    if (resultsPanel) resultsPanel.hidden = true;
     document.getElementById("home-link")?.removeAttribute("aria-current");
     document.getElementById("catalog-link")?.removeAttribute("aria-current");
     const selectedAuthMode = accountLinks.find(
@@ -5102,7 +5640,92 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     stopCamera();
     showSelectedPhoto(file);
   });
+  const handleTryOnPhotoSelection = event => {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    event.currentTarget.value = "";
+    if (tryOnGalleryPhotoInput) tryOnGalleryPhotoInput.value = "";
+    if (fileInput) fileInput.value = "";
+    stopTryOnCamera();
+    showSelectedPhoto(file);
+  };
+  tryOnGalleryPhotoInput?.addEventListener("change", handleTryOnPhotoSelection);
+  tryOnCameraOpenButton?.addEventListener("click", async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      tryOnStatus.textContent =
+        "La cámara requiere un navegador compatible y una conexión segura (HTTPS o localhost). Puedes elegir una foto de tu galería.";
+      return;
+    }
+
+    tryOnCameraOpenButton.disabled = true;
+    tryOnStatus.textContent = "Solicitando permiso para usar la cámara...";
+    try {
+      tryOnCameraStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: "user" },
+      });
+      tryOnCameraVideo.srcObject = tryOnCameraStream;
+      tryOnCameraPanel.hidden = false;
+      tryOnPhotoActions.hidden = true;
+      tryOnPersonEmpty.hidden = true;
+      await tryOnCameraVideo.play();
+      tryOnStatus.textContent = "Encuadra tu rostro y presiona Capturar foto.";
+    } catch (error) {
+      stopTryOnCamera();
+      syncTryOnPhoto();
+      if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
+        tryOnStatus.textContent =
+          "No se concedió permiso para usar la cámara. Autoriza el acceso o elige una foto de tu galería.";
+      } else if (error.name === "NotFoundError" || error.name === "DevicesNotFoundError") {
+        tryOnStatus.textContent =
+          "No se encontró una cámara disponible. Puedes elegir una foto de tu galería.";
+      } else {
+        tryOnStatus.textContent =
+          "No se pudo iniciar la cámara. Revisa los permisos o elige una foto de tu galería.";
+        console.error("No se pudo iniciar la cámara del Probador.", error);
+      }
+    }
+  });
+  tryOnCameraCaptureButton?.addEventListener("click", () => {
+    if (
+      !tryOnCameraStream
+      || !tryOnCameraVideo.videoWidth
+      || !tryOnCameraVideo.videoHeight
+    ) {
+      tryOnStatus.textContent =
+        "La cámara aún no está lista. Espera un momento e inténtalo nuevamente.";
+      return;
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = tryOnCameraVideo.videoWidth;
+    canvas.height = tryOnCameraVideo.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      tryOnStatus.textContent = "No se pudo capturar la foto. Inténtalo nuevamente.";
+      return;
+    }
+    context.translate(canvas.width, 0);
+    context.scale(-1, 1);
+    context.drawImage(tryOnCameraVideo, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(blob => {
+      if (!blob) {
+        tryOnStatus.textContent = "No se pudo guardar la foto capturada. Inténtalo nuevamente.";
+        return;
+      }
+      stopTryOnCamera();
+      showSelectedPhoto(new File([blob], "foto-probador.jpg", {
+        type: "image/jpeg",
+      }));
+    }, "image/jpeg", 0.92);
+  });
+  tryOnCameraCancelButton?.addEventListener("click", () => {
+    stopTryOnCamera();
+    syncTryOnPhoto();
+    tryOnStatus.textContent = "";
+  });
   removePhotoButton?.addEventListener("click", removeSelectedPhoto);
+  tryOnRemovePhotoButton?.addEventListener("click", dismissTryOnPhoto);
   cameraButton?.addEventListener("click", async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
       setStatus("La cámara requiere un navegador compatible y una conexión segura (HTTPS o localhost). Puedes elegir una foto del dispositivo.");
@@ -5350,5 +5973,8 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       console.error("No se pudo recuperar la foto para el Probador.", error);
     });
   restoreRememberedPhoto();
-  window.addEventListener("pagehide", stopCamera);
+  window.addEventListener("pagehide", () => {
+    stopCamera();
+    stopTryOnCamera();
+  });
 })();
