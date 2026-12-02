@@ -1157,6 +1157,58 @@ def _garment_catalog(
 
 
 def _virtual_try_on_panel(recommendations: str = "") -> str:
+    saved_outfit_dialogs = (
+        '<dialog class="try-on-cart-choice-dialog saved-outfit-name-dialog" '
+        'data-vton-create-folder-dialog aria-labelledby="vton-create-folder-title">'
+        '<form class="saved-outfit-name-form" data-vton-create-folder-form>'
+        '<header class="try-on-cart-choice-header">'
+        '<div><span class="eyebrow">Mis conjuntos</span>'
+        '<h2 id="vton-create-folder-title">Crear carpeta</h2>'
+        '<p>Organiza tus conjuntos guardados con un nombre fácil de reconocer.</p>'
+        '</div><button class="try-on-cart-choice-close" type="button" '
+        'data-vton-create-folder-close aria-label="Cerrar">×</button>'
+        '</header>'
+        '<label class="saved-outfit-name-field" for="vton-create-folder-name">'
+        'Nombre de la carpeta'
+        '<input id="vton-create-folder-name" name="folder" type="text" '
+        'maxlength="40" autocomplete="off" required '
+        'placeholder="Ej.: Oficina"></label>'
+        '<p class="try-on-cart-choice-status" data-vton-create-folder-status '
+        'role="status" aria-live="polite"></p>'
+        '<footer class="try-on-cart-choice-footer saved-outfit-form-actions">'
+        '<button class="matices-button" type="button" '
+        'data-vton-create-folder-cancel>Cancelar</button>'
+        '<button class="matices-button matices-button-primary" type="submit">'
+        'Crear carpeta</button>'
+        '</footer></form></dialog>'
+        '<dialog class="try-on-cart-choice-dialog saved-outfits-dialog" '
+        'data-vton-saved-outfits-dialog aria-labelledby="vton-saved-outfits-title">'
+        '<div class="saved-outfits-dialog-content">'
+        '<header class="try-on-cart-choice-header">'
+        '<div><span class="eyebrow">Tu selección</span>'
+        '<h2 id="vton-saved-outfits-title">Mis conjuntos</h2>'
+        '<p>Se guardan en este navegador.</p></div>'
+        '<button class="try-on-cart-choice-close" type="button" '
+        'data-vton-saved-outfits-close aria-label="Cerrar">×</button>'
+        '</header>'
+        '<div class="saved-outfit-filters" aria-label="Filtrar conjuntos">'
+        '<label for="vton-saved-outfit-filter-folder">Carpeta'
+        '<select id="vton-saved-outfit-filter-folder" '
+        'data-vton-saved-outfit-filter-folder>'
+        '<option value="todos">Todas las carpetas</option>'
+        '</select></label>'
+        '<button class="matices-button" type="button" '
+        'data-vton-create-folder-open>Crear carpeta</button>'
+        '</div>'
+        '<div class="saved-outfit-list" data-vton-saved-outfits-list></div>'
+        '<p class="try-on-cart-choice-empty saved-outfit-empty" '
+        'data-vton-saved-outfits-empty hidden>'
+        'Aún no has guardado conjuntos. Selecciona prendas y guárdalas desde el Probador.'
+        '</p>'
+        '<p class="try-on-cart-choice-status" data-vton-saved-outfits-status '
+        'role="status" aria-live="polite"></p>'
+        '</div></dialog>'
+    )
     return (
         '<section class="try-on-panel" data-virtual-try-on '
         'aria-labelledby="virtual-try-on-title">'
@@ -1164,6 +1216,37 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<div><span class="eyebrow">Prueba con tu foto</span>'
         '<h1 class="page-title" id="virtual-try-on-title">Probador</h1></div>'
         '</header>'
+        '<section class="calce-saved-photos try-on-saved-calce-photos" '
+        'aria-labelledby="try-on-saved-calce-photos-title">'
+        '<div class="calce-saved-photos-heading">'
+        '<h2 id="try-on-saved-calce-photos-title">Datos Guardados</h2>'
+        '<p>Selecciona un perfil para usar su foto, medidas y paleta en el Probador.</p>'
+        '</div>'
+        '<p class="calce-saved-photos-status" data-vton-saved-calce-photos-status '
+        'role="status" aria-live="polite">Inicia sesión para ver tus datos guardados.</p>'
+        '<div class="calce-saved-photos-selector" '
+        'data-vton-saved-calce-photos-selector>'
+        '<label for="vton-saved-calce-photos-select">Datos disponibles</label>'
+        '<select id="vton-saved-calce-photos-select" '
+        'data-vton-saved-calce-photos-select '
+        'aria-label="Datos guardados de Tu Calce en el Probador" '
+        'aria-describedby="vton-saved-calce-photo-tooltip" disabled>'
+        '<option value="">Cargando tus datos guardados…</option></select>'
+        '<div class="calce-saved-photo-tooltip" '
+        'data-vton-saved-calce-photo-tooltip '
+        'id="vton-saved-calce-photo-tooltip" role="tooltip" hidden></div>'
+        '</div></section>'
+        '<div class="profile-tabs try-on-tabs" role="tablist" '
+        'aria-label="Secciones del Probador">'
+        '<button id="try-on-tab-store" class="profile-tab" type="button" '
+        'role="tab" aria-controls="try-on-store-panel" aria-selected="true" '
+        'tabindex="0" data-try-on-tab="store">Tienda</button>'
+        '<button id="try-on-tab-closet" class="profile-tab" type="button" '
+        'role="tab" aria-controls="try-on-closet-panel" aria-selected="false" '
+        'tabindex="-1" data-try-on-tab="closet">Mis Prendas</button>'
+        '</div>'
+        '<section id="try-on-store-panel" role="tabpanel" '
+        'aria-labelledby="try-on-tab-store" data-try-on-tab-panel="store">'
         '<div class="try-on-layout">'
         '<div class="try-on-person">'
         '<h2>Tu Foto</h2>'
@@ -1295,6 +1378,30 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<input id="vton-saved-outfit-name" name="name" type="text" '
         'maxlength="60" autocomplete="off" required '
         'placeholder="Ej.: Look para la oficina"></label>'
+        '<div class="saved-outfit-fields">'
+        '<label class="saved-outfit-name-field" for="vton-saved-outfit-occasion">'
+        'Ocasión'
+        '<select id="vton-saved-outfit-occasion" name="occasion">'
+        '<option value="general" selected>Uso general</option>'
+        '<option value="trabajo">Trabajo</option>'
+        '<option value="evento">Eventos</option>'
+        '<option value="casual">Salida casual</option>'
+        '</select></label>'
+        '<label class="saved-outfit-name-field" for="vton-saved-outfit-weather">'
+        'Clima'
+        '<select id="vton-saved-outfit-weather" name="weather">'
+        '<option value="general" selected>Todos los climas</option>'
+        '<option value="frio">Días fríos</option>'
+        '<option value="templado">Clima templado</option>'
+        '<option value="calido">Clima cálido</option>'
+        '</select></label>'
+        '<label class="saved-outfit-name-field" for="vton-saved-outfit-folder">'
+        'Carpeta'
+        '<select id="vton-saved-outfit-folder" name="folder" '
+        'data-vton-save-outfit-folder>'
+        '<option value="">Sin carpeta</option>'
+        '</select></label>'
+        '</div>'
         '<p class="try-on-cart-choice-status" data-vton-save-outfit-status '
         'role="status" aria-live="polite"></p>'
         '<footer class="try-on-cart-choice-footer saved-outfit-form-actions">'
@@ -1303,24 +1410,6 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<button class="matices-button matices-button-primary" type="submit">'
         'Guardar conjunto</button>'
         '</footer></form></dialog>'
-        '<dialog class="try-on-cart-choice-dialog saved-outfits-dialog" '
-        'data-vton-saved-outfits-dialog aria-labelledby="vton-saved-outfits-title">'
-        '<div class="saved-outfits-dialog-content">'
-        '<header class="try-on-cart-choice-header">'
-        '<div><span class="eyebrow">Tu selección</span>'
-        '<h2 id="vton-saved-outfits-title">Mis conjuntos</h2>'
-        '<p>Se guardan en este navegador.</p></div>'
-        '<button class="try-on-cart-choice-close" type="button" '
-        'data-vton-saved-outfits-close aria-label="Cerrar">×</button>'
-        '</header>'
-        '<div class="saved-outfit-list" data-vton-saved-outfits-list></div>'
-        '<p class="try-on-cart-choice-empty saved-outfit-empty" '
-        'data-vton-saved-outfits-empty hidden>'
-        'Aún no has guardado conjuntos. Selecciona prendas y guárdalas desde el Probador.'
-        '</p>'
-        '<p class="try-on-cart-choice-status" data-vton-saved-outfits-status '
-        'role="status" aria-live="polite"></p>'
-        '</div></dialog>'
         '<dialog class="try-on-cart-choice-dialog" data-vton-cart-choice-dialog '
         'aria-labelledby="vton-cart-choice-title" '
         'aria-describedby="vton-cart-choice-help">'
@@ -1372,6 +1461,203 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         'data-try-on-recommendations-next aria-label="Ver conjunto siguiente">›</button>'
         '</div></section>'
         '</section>'
+        '<section id="try-on-closet-panel" class="try-on-closet-panel" '
+        'role="tabpanel" aria-labelledby="try-on-tab-closet" '
+        'data-try-on-tab-panel="closet" hidden>'
+        '<header class="try-on-closet-heading">'
+        '<span class="eyebrow">Tu guardarropa</span>'
+        '<h2>Mis Prendas</h2>'
+        '<p class="sub">Carga una foto personal para probar tus prendas; '
+        'puedes tomarla, elegirla o arrastrarla en Tu Foto.</p>'
+        '</header>'
+        '<div class="try-on-layout">'
+        '<section class="try-on-person try-on-closet-person" '
+        'aria-label="Tu foto personal y tu prenda">'
+        '<div class="try-on-closet-images">'
+        '<section class="try-on-closet-person-photo" '
+        'data-vton-closet-person-drop-zone '
+        'aria-labelledby="closet-person-title">'
+        '<h2 id="closet-person-title">Tu Foto</h2>'
+        '<button class="matices-preview-remove try-on-photo-remove" '
+        'type="button" data-vton-closet-person-remove '
+        'aria-label="Quitar foto de Mis Prendas" title="Quitar foto" '
+        'hidden>−</button>'
+        '<img data-vton-closet-person-preview '
+        'alt="Foto personal seleccionada para Mis Prendas" hidden>'
+        '<p data-vton-closet-person-empty>Toma una foto, elige una de tu galería '
+        'o arrastra una foto aquí.</p>'
+        '<div class="try-on-photo-actions" data-vton-closet-person-actions>'
+        '<label class="matices-button matices-button-primary try-on-photo-picker" '
+        'for="vton-closet-person-camera">'
+        '<input id="vton-closet-person-camera" type="file" accept="image/*" '
+        'capture="user" data-vton-closet-person-camera hidden>'
+        '<span>Tomar foto</span></label>'
+        '<label class="matices-upload-box try-on-photo-picker" '
+        'for="vton-closet-person-gallery">'
+        '<input id="vton-closet-person-gallery" type="file" accept="image/*" '
+        'data-vton-closet-person-gallery>'
+        '<span>Elegir foto</span></label>'
+        '</div>'
+        '</section>'
+        '<section class="try-on-custom-garment-drop-zone" '
+        'data-vton-custom-garment-drop-zone '
+        'aria-labelledby="closet-garment-title">'
+        '<h2 id="closet-garment-title">Tu Prenda</h2>'
+        '<img data-vton-custom-garment-preview alt="Vista previa de tu prenda" hidden>'
+        '<p data-vton-custom-garment-empty>Elige una prenda bien iluminada, '
+        'extendida y visible completa, o arrastra una imagen aquí.</p>'
+        '<label for="vton-custom-garment-name">Nombre de la prenda'
+        '<input id="vton-custom-garment-name" type="text" maxlength="60" '
+        'autocomplete="off" placeholder="Ej.: Polera azul" '
+        'data-vton-custom-garment-name></label>'
+        '<label>Tipo de prenda'
+        '<select data-vton-custom-garment-category>'
+        '<option value="upper_body">Superior (polera, blusa, chaqueta)</option>'
+        '<option value="lower_body">Inferior (pantalón, falda, shorts)</option>'
+        '<option value="dresses">Vestido / prenda completa</option>'
+        '</select></label>'
+        '<div class="try-on-photo-actions" data-vton-custom-garment-actions>'
+        '<label class="matices-button matices-button-primary try-on-photo-picker" '
+        'for="vton-custom-garment-camera">'
+        '<input id="vton-custom-garment-camera" type="file" accept="image/*" '
+        'capture="environment" data-vton-custom-garment-camera hidden>'
+        '<span>Tomar foto</span></label>'
+        '<label class="matices-upload-box try-on-photo-picker" '
+        'for="vton-custom-garment-gallery">'
+        '<input id="vton-custom-garment-gallery" type="file" accept="image/*" '
+        'data-vton-custom-garment-gallery>'
+        '<span>Elegir foto</span></label>'
+        '</div>'
+        '<button class="matices-button" type="button" '
+        'data-vton-custom-garment-remove hidden>Quitar prenda</button>'
+        '<button class="matices-button" type="button" '
+        'data-vton-custom-garment-save disabled>Guardar en Mis Prendas</button>'
+        '</section>'
+        '</div>'
+        '</section>'
+        '<section class="try-on-output" aria-labelledby="closet-result-title">'
+        '<h2 class="try-on-output-title" id="closet-result-title">Resultado Probador</h2>'
+        '<div class="try-on-output-frame">'
+        '<div class="try-on-result-placeholder" aria-hidden="true"></div>'
+        '<figure class="try-on-result" data-vton-custom-result hidden>'
+        '<figcaption data-vton-custom-result-status></figcaption>'
+        '<img data-vton-custom-result-image alt="Resultado de la prueba con tu prenda">'
+        '</figure></div>'
+        '</section></div>'
+        '<div class="try-on-controls">'
+        '<div class="try-on-actions">'
+        '<button class="matices-button matices-button-primary" type="button" '
+        'data-vton-custom-generate disabled>Probar mi prenda</button>'
+        '<button class="matices-button" type="button" '
+        'data-vton-open-saved-outfits>Mis conjuntos '
+        '(<span data-vton-saved-outfit-count>0</span>)</button>'
+        '</div>'
+        '<label class="try-on-provider-label" for="vton-closet-provider">'
+        'Proveedor de prueba'
+        '<select id="vton-closet-provider" data-vton-closet-provider>'
+        '<option value="automatic">Automático</option>'
+        '<option value="rapidapi">Try on Clothes Pro</option>'
+        '<option value="datatobiz">DataToBiz</option>'
+        '<option value="diffusion">Try-On Diffusion</option>'
+        '<option value="refiner">Try on Clothes Refiner</option>'
+        '<option value="vton4">Virtual Try On 4</option>'
+        '<option value="clothing_tryon">Clothing Try-On API</option>'
+        '</select>'
+        '</label>'
+        '<p class="try-on-provider-hint" data-vton-closet-provider-help>'
+        'Prueba en orden los proveedores configurados y compatibles con tu prenda.</p>'
+        '<label class="try-on-provider-label" data-vton-closet-gender-field hidden>'
+        'Género para Clothes Refiner'
+        '<select data-vton-closet-gender>'
+        '<option value="woman" selected>Mujer</option>'
+        '<option value="man">Hombre</option>'
+        '</select>'
+        '</label>'
+        '<p class="try-on-status" data-vton-custom-status role="status" '
+        'aria-live="polite">Selecciona una prenda y asegúrate de haber elegido tu foto '
+        'personal en Tu Calce.</p>'
+        '</div>'
+        '<section class="try-on-closet-management" aria-label="Administrar prendas y conjuntos">'
+        '<section class="try-on-closet-library" aria-labelledby="closet-library-title">'
+        '<h2 id="closet-library-title">Mis prendas guardadas</h2>'
+        '<div class="closet-garment-groups">'
+        '<section class="closet-garment-group" aria-labelledby="closet-upper-title">'
+        '<h3 id="closet-upper-title">Prenda Superior</h3>'
+        '<div class="closet-garment-list" data-vton-saved-garments="upper_body">'
+        '<p>Aún no has guardado prendas superiores.</p></div></section>'
+        '<section class="closet-garment-group" aria-labelledby="closet-lower-title">'
+        '<h3 id="closet-lower-title">Prenda Inferior</h3>'
+        '<div class="closet-garment-list" data-vton-saved-garments="lower_body">'
+        '<p>Aún no has guardado prendas inferiores.</p></div></section>'
+        '<section class="closet-garment-group" aria-labelledby="closet-full-title">'
+        '<h3 id="closet-full-title">Prenda Completa</h3>'
+        '<div class="closet-garment-list" data-vton-saved-garments="dresses">'
+        '<p>Aún no has guardado prendas completas.</p></div></section>'
+        '</div></section>'
+        '<section class="try-on-closet-outfit-builder" '
+        'aria-labelledby="closet-outfit-builder-title">'
+        '<h2 id="closet-outfit-builder-title">Crear conjunto</h2>'
+        '<form class="closet-outfit-form" data-vton-closet-outfit-form>'
+        '<label class="saved-outfit-name-field" for="vton-closet-outfit-name">'
+        'Nombre del conjunto'
+        '<input id="vton-closet-outfit-name" name="name" type="text" '
+        'maxlength="60" autocomplete="off" required placeholder="Ej.: Oficina" '
+        'data-vton-closet-outfit-name>'
+        '</label>'
+        '<fieldset class="closet-outfit-garment-picker" '
+        'data-vton-closet-outfit-garments>'
+        '<legend>Prendas</legend>'
+        '<div class="closet-outfit-garment-groups">'
+        '<section class="closet-outfit-category-card" '
+        'aria-labelledby="closet-outfit-upper-title">'
+        '<h3 id="closet-outfit-upper-title">Prendas superiores</h3>'
+        '<div class="closet-outfit-garment-options" '
+        'data-vton-closet-outfit-options="upper_body"></div></section>'
+        '<section class="closet-outfit-category-card" '
+        'aria-labelledby="closet-outfit-lower-title">'
+        '<h3 id="closet-outfit-lower-title">Prendas inferiores</h3>'
+        '<div class="closet-outfit-garment-options" '
+        'data-vton-closet-outfit-options="lower_body"></div></section>'
+        '<section class="closet-outfit-category-card" '
+        'aria-labelledby="closet-outfit-full-title">'
+        '<h3 id="closet-outfit-full-title">Prendas completas</h3>'
+        '<div class="closet-outfit-garment-options" '
+        'data-vton-closet-outfit-options="dresses"></div></section>'
+        '</div>'
+        '</fieldset>'
+        '<div class="saved-outfit-fields">'
+        '<label class="saved-outfit-name-field" for="vton-closet-outfit-occasion">'
+        'Ocasión'
+        '<select id="vton-closet-outfit-occasion" name="occasion" '
+        'data-vton-closet-outfit-occasion>'
+        '<option value="general">Uso general</option>'
+        '<option value="trabajo">Trabajo</option>'
+        '<option value="evento">Eventos</option>'
+        '<option value="casual">Salida casual</option>'
+        '</select></label>'
+        '<label class="saved-outfit-name-field" for="vton-closet-outfit-weather">'
+        'Clima'
+        '<select id="vton-closet-outfit-weather" name="weather" '
+        'data-vton-closet-outfit-weather>'
+        '<option value="general">Todos los climas</option>'
+        '<option value="frio">Días fríos</option>'
+        '<option value="templado">Clima templado</option>'
+        '<option value="calido">Clima cálido</option>'
+        '</select></label>'
+        '<label class="saved-outfit-name-field" for="vton-closet-outfit-folder">'
+        'Carpeta'
+        '<select id="vton-closet-outfit-folder" name="folder" '
+        'data-vton-closet-outfit-folder><option value="">Sin carpeta</option>'
+        '</select></label>'
+        '</div>'
+        '<p class="try-on-cart-choice-status" data-vton-closet-outfit-status '
+        'role="status" aria-live="polite"></p>'
+        '<button class="matices-button matices-button-primary" type="submit" '
+        'data-vton-closet-outfit-save disabled>Guardar conjunto</button>'
+        '</form></section></section>'
+        '</section>'
+        + saved_outfit_dialogs
+        + '</section>'
     )
 
 
@@ -1996,10 +2282,18 @@ def _datatobiz_try_on(
     product_image_url = CATALOG_IMAGES_BY_URL.get(product.url)
     if not product_image_url:
         raise ValueError("La prenda superior no tiene una imagen disponible.")
-    garment_image = _prepare_rapidapi_image(
+    return _datatobiz_try_on_with_images(
+        person_image,
         _download_catalog_image(product_image_url),
-        "La prenda superior",
     )
+
+
+def _datatobiz_try_on_with_images(
+    person_image: bytes,
+    garment_image: bytes,
+) -> Dict[str, str]:
+    person_image = _prepare_rapidapi_image(person_image, "La foto personal")
+    garment_image = _prepare_rapidapi_image(garment_image, "La prenda superior")
     body, boundary = _multipart_form(
         {},
         {
@@ -2057,10 +2351,18 @@ def _try_on_diffusion(
     product_image_url = CATALOG_IMAGES_BY_URL.get(product.url)
     if not product_image_url:
         raise ValueError("La prenda seleccionada no tiene una imagen disponible.")
-    garment_image = _prepare_rapidapi_image(
+    return _try_on_diffusion_with_images(
+        person_image,
         _download_catalog_image(product_image_url),
-        "La prenda seleccionada",
     )
+
+
+def _try_on_diffusion_with_images(
+    person_image: bytes,
+    garment_image: bytes,
+) -> Dict[str, str]:
+    person_image = _prepare_rapidapi_image(person_image, "La foto personal")
+    garment_image = _prepare_rapidapi_image(garment_image, "La prenda seleccionada")
     body, boundary = _multipart_form(
         {},
         {
@@ -2091,10 +2393,18 @@ def _try_on_vton4(
     product_image_url = CATALOG_IMAGES_BY_URL.get(product.url)
     if not product_image_url:
         raise ValueError("La prenda seleccionada no tiene una imagen disponible.")
-    garment_image = _prepare_rapidapi_image(
+    return _try_on_vton4_with_images(
+        person_image,
         _download_catalog_image(product_image_url),
-        "La prenda seleccionada",
     )
+
+
+def _try_on_vton4_with_images(
+    person_image: bytes,
+    garment_image: bytes,
+) -> Dict[str, str]:
+    person_image = _prepare_rapidapi_image(person_image, "La foto personal")
+    garment_image = _prepare_rapidapi_image(garment_image, "La prenda seleccionada")
     body, boundary = _multipart_form(
         {},
         {
@@ -2125,11 +2435,19 @@ def _try_on_clothing_api(
     product_image_url = CATALOG_IMAGES_BY_URL.get(product.url)
     if not product_image_url:
         raise ValueError("La prenda seleccionada no tiene una imagen disponible.")
-    garment_image = _prepare_rapidapi_image(
-        _download_catalog_image(product_image_url),
-        "La prenda seleccionada",
-    )
     category = _virtual_try_on_category(product)
+    return _try_on_clothing_api_with_images(
+        person_image,
+        _download_catalog_image(product_image_url),
+        category,
+    )
+
+
+def _try_on_clothing_api_with_images(
+    person_image: bytes,
+    garment_image: bytes,
+    category: str,
+) -> Dict[str, str]:
     garment_type = {
         "upper_body": "upper",
         "lower_body": "lower",
@@ -2137,6 +2455,8 @@ def _try_on_clothing_api(
     }.get(category)
     if not garment_type:
         raise ValueError("La categoría de prenda no es compatible con Clothing Try-On API.")
+    person_image = _prepare_rapidapi_image(person_image, "La foto personal")
+    garment_image = _prepare_rapidapi_image(garment_image, "La prenda seleccionada")
     body, boundary = _multipart_form(
         {"garment_type": garment_type},
         {
@@ -2362,6 +2682,172 @@ def _try_on_with_fallback(
         "No hay proveedores disponibles y compatibles con esta selección. "
         "Configura una API compatible en el servidor."
     )
+
+
+def _available_custom_garment_providers(category: str) -> Tuple[str, ...]:
+    providers = []
+    if RAPIDAPI_KEY:
+        providers.append("rapidapi")
+    if DATATOBIZ_RAPIDAPI_KEY and category == "upper_body":
+        providers.append("datatobiz")
+    if RAPIDAPI_DIFFUSION_KEY:
+        providers.append("diffusion")
+    if RAPIDAPI_KEY and RAPIDAPI_REFINER_KEY:
+        providers.append("refiner")
+    if RAPIDAPI_VTON4_KEY:
+        providers.append("vton4")
+    if RAPIDAPI_CLOTHING_TRYON_KEY:
+        providers.append("clothing_tryon")
+    return tuple(providers)
+
+
+def _custom_garment_files(
+    person_image: bytes,
+    garment_image: bytes,
+    category: str,
+) -> Dict[str, Tuple[str, bytes, str]]:
+    files = {}
+    if category in {"upper_body", "dresses"}:
+        files["top_garment"] = (
+            "my-top-garment.jpg",
+            garment_image,
+            "image/jpeg",
+        )
+    else:
+        files["top_garment"] = (
+            "top-reference.jpg",
+            _upper_body_reference_image(person_image),
+            "image/jpeg",
+        )
+        files["bottom_garment"] = (
+            "my-bottom-garment.jpg",
+            garment_image,
+            "image/jpeg",
+        )
+    return files
+
+
+def _custom_garment_try_on_with_provider(
+    person_image: bytes,
+    garment_image: bytes,
+    category: str,
+    provider: str,
+    gender: str,
+) -> Dict[str, str]:
+    if provider == "rapidapi":
+        return _rapidapi_try_on_with_garments(
+            person_image,
+            _custom_garment_files(person_image, garment_image, category),
+        )
+    if provider == "datatobiz":
+        if category != "upper_body":
+            raise ValueError("DataToBiz solo admite una prenda superior individual.")
+        try:
+            return _datatobiz_try_on_with_images(person_image, garment_image)
+        except (HTTPError, URLError, TimeoutError, OSError, IncompleteRead) as primary_error:
+            if isinstance(primary_error, HTTPError) and primary_error.code < 500:
+                raise
+            if not RAPIDAPI_KEY:
+                raise
+            try:
+                result = _rapidapi_try_on_with_garments(
+                    person_image,
+                    _custom_garment_files(person_image, garment_image, category),
+                )
+            except (
+                HTTPError,
+                URLError,
+                TimeoutError,
+                OSError,
+                IncompleteRead,
+                ValueError,
+            ) as fallback_error:
+                raise TryOnProvidersError(
+                    primary_error,
+                    fallback_error,
+                    primary_name="DataToBiz",
+                    fallback_name="Try on Clothes Pro",
+                ) from fallback_error
+            result["detail"] = "Resultado Probador (respaldo Try on Clothes Pro)"
+            return result
+    if provider == "diffusion":
+        return _try_on_diffusion_with_images(person_image, garment_image)
+    if provider == "refiner":
+        garment_files = _custom_garment_files(
+            person_image,
+            garment_image,
+            category,
+        )
+        coarse_result = _rapidapi_try_on_with_garments(
+            person_image,
+            garment_files,
+        )
+        coarse_image_url = coarse_result.get("result_image_url")
+        if not coarse_image_url:
+            raise ValueError(
+                "Try on Clothes Pro no devolvió la imagen preliminar requerida por Refiner."
+            )
+        return _try_on_clothes_refiner_with_garments(
+            person_image,
+            coarse_image_url,
+            gender,
+            garment_files,
+        )
+    if provider == "vton4":
+        return _try_on_vton4_with_images(person_image, garment_image)
+    if provider == "clothing_tryon":
+        return _try_on_clothing_api_with_images(
+            person_image,
+            garment_image,
+            category,
+        )
+    raise ValueError("Selecciona un proveedor de prueba válido.")
+
+
+def _custom_garment_try_on_automatically(
+    person_image: bytes,
+    garment_image: bytes,
+    category: str,
+    gender: str,
+) -> Dict[str, str]:
+    provider_names = {
+        "rapidapi": "Try on Clothes Pro",
+        "datatobiz": "DataToBiz",
+        "diffusion": "Try-On Diffusion",
+        "refiner": "Try on Clothes Refiner",
+        "vton4": "Virtual Try On 4",
+        "clothing_tryon": "Clothing Try-On API",
+    }
+    failures = []
+    for provider in _available_custom_garment_providers(category):
+        try:
+            result = _custom_garment_try_on_with_provider(
+                person_image,
+                garment_image,
+                category,
+                provider,
+                gender,
+            )
+        except TryOnProvidersError as error:
+            failures.extend(
+                (
+                    (error.primary_name, error.primary_error),
+                    (error.fallback_name, error.fallback_error),
+                )
+            )
+            continue
+        except (
+            HTTPError,
+            URLError,
+            TimeoutError,
+            OSError,
+            IncompleteRead,
+            ValueError,
+        ) as error:
+            failures.append((provider_names[provider], error))
+            continue
+        return result
+    raise TryOnAutomaticProvidersError(tuple(failures))
 
 
 @lru_cache(maxsize=8)
@@ -3260,6 +3746,8 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
     storefront_tab_url = "/?" + urlencode(storefront_tab_query)
     home_tab_query = dict(query)
     home_tab_query["view"] = "home"
+    for measurement in ("bust", "waist", "hip", "wizard_step"):
+        home_tab_query.pop(measurement, None)
     home_tab_url = "/?" + urlencode(home_tab_query)
     catalog_tab_query = dict(query)
     catalog_tab_query["view"] = "catalog"
@@ -3405,24 +3893,9 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
     return template.format(
         supabase_url=escape(SUPABASE_URL, quote=True),
         supabase_publishable_key=escape(SUPABASE_PUBLISHABLE_KEY, quote=True),
-        startup_dialogs=(
-            ""
-            if active_view != "home"
-            else (
-                '<dialog class="welcome-dialog" data-startup-dialog '
-                'aria-labelledby="welcome-title">'
-                '<div class="welcome-window">'
-                '<span class="welcome-eyebrow">Tu guía de calce personal</span>'
-                '<h1 id="welcome-title">Encuentra prendas que podrían quedarte bien.</h1>'
-                '</div></dialog>'
-                '<dialog class="welcome-dialog welcome-dialog--second" '
-                'data-startup-dialog aria-labelledby="preferences-title">'
-                '<div class="welcome-window">'
-                '<p class="welcome-message" id="preferences-title">'
-                'Tu cuerpo, tus preferencias.</p></div></dialog>'
-            )
+        measurement_fields=_measurement_fields(
+            {} if active_view == "home" else query
         ),
-        measurement_fields=_measurement_fields(query),
         wizard_step=wizard_step,
         results_panel_content=results_panel_content,
         alternative_recommendations=alternative_recommendations,
@@ -3634,6 +4107,9 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
             self._send_json(
                 {"error": "La solicitud no tiene el formato esperado."}, 400
             )
+            return
+        if "garment_image_base64" in payload:
+            self._post_custom_garment_try_on(payload)
             return
 
         provider = payload.get("provider", "automatic")
@@ -4065,6 +4541,197 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
                 502,
             )
             return
+        self._send_json(
+            {
+                "status": "success",
+                "detail": "Resultado Probador",
+                **result,
+            }
+        )
+
+    def _post_custom_garment_try_on(self, payload: Dict[str, object]) -> None:
+        person_image_base64 = payload.get("person_image_base64")
+        garment_image_base64 = payload.get("garment_image_base64")
+        category = payload.get("garment_category")
+        provider = payload.get("provider", "automatic")
+        gender = payload.get("gender", "woman")
+        if (
+            not isinstance(person_image_base64, str)
+            or not isinstance(garment_image_base64, str)
+            or category not in {"upper_body", "lower_body", "dresses"}
+        ):
+            self._send_json(
+                {"error": "Se requieren una foto personal, una prenda y su tipo."},
+                400,
+            )
+            return
+        if provider not in (
+            "automatic",
+            "rapidapi",
+            "datatobiz",
+            "diffusion",
+            "refiner",
+            "vton4",
+            "clothing_tryon",
+        ):
+            self._send_json({"error": "Selecciona un proveedor de prueba válido."}, 400)
+            return
+        if provider == "refiner" and gender not in ("woman", "man"):
+            self._send_json(
+                {"error": "Selecciona un género válido para Clothes Refiner."},
+                400,
+            )
+            return
+        if provider == "datatobiz" and category != "upper_body":
+            self._send_json(
+                {"error": "DataToBiz solo admite una prenda superior individual."},
+                400,
+            )
+            return
+        missing_key_errors = {
+            "rapidapi": (
+                not RAPIDAPI_KEY,
+                "Configura RAPIDAPI_KEY para usar Try on Clothes Pro.",
+            ),
+            "datatobiz": (
+                not DATATOBIZ_RAPIDAPI_KEY,
+                "Configura DATATOBIZ_RAPIDAPI_KEY para usar DataToBiz.",
+            ),
+            "diffusion": (
+                not RAPIDAPI_DIFFUSION_KEY,
+                "Configura una clave RapidAPI para Try-On Diffusion.",
+            ),
+            "refiner": (
+                not RAPIDAPI_KEY or not RAPIDAPI_REFINER_KEY,
+                "Try on Clothes Refiner requiere RAPIDAPI_KEY y RAPIDAPI_REFINER_KEY.",
+            ),
+            "vton4": (
+                not RAPIDAPI_VTON4_KEY,
+                "Configura RAPIDAPI_VTON4_KEY o RAPIDAPI_KEY para Virtual Try On 4.",
+            ),
+            "clothing_tryon": (
+                not RAPIDAPI_CLOTHING_TRYON_KEY,
+                "Configura RAPIDAPI_CLOTHING_TRYON_KEY o RAPIDAPI_KEY para Clothing Try-On API.",
+            ),
+        }
+        missing_key, missing_key_message = missing_key_errors.get(
+            provider,
+            (False, ""),
+        )
+        if missing_key:
+            self._send_json({"error": missing_key_message}, 503)
+            return
+        available_providers = _available_custom_garment_providers(category)
+        if provider == "automatic" and not available_providers:
+            self._send_json(
+                {
+                    "error": (
+                        "No hay proveedores configurados para probar prendas propias. "
+                        "Configura las claves de API de un proveedor en el servidor."
+                    )
+                },
+                503,
+            )
+            return
+        try:
+            person_image = base64.b64decode(person_image_base64, validate=True)
+            garment_image = base64.b64decode(garment_image_base64, validate=True)
+        except (binascii.Error, ValueError):
+            self._send_json(
+                {"error": "Una de las fotos seleccionadas no contiene Base64 válido."},
+                400,
+            )
+            return
+        if not person_image or not garment_image:
+            self._send_json({"error": "Selecciona ambas fotos."}, 400)
+            return
+        if len(person_image) > MAX_VTON_IMAGE_BYTES:
+            self._send_json(
+                {"error": "La foto personal supera el límite de 5 MB."},
+                413,
+            )
+            return
+        if len(garment_image) > MAX_VTON_IMAGE_BYTES:
+            self._send_json(
+                {"error": "La foto de la prenda supera el límite de 5 MB."},
+                413,
+            )
+            return
+        try:
+            person_image = _prepare_rapidapi_image(
+                person_image,
+                "La foto personal",
+            )
+            garment_image = _prepare_rapidapi_image(
+                garment_image,
+                "La foto de la prenda",
+            )
+            if provider == "automatic":
+                result = _custom_garment_try_on_automatically(
+                    person_image,
+                    garment_image,
+                    category,
+                    gender,
+                )
+            else:
+                result = _custom_garment_try_on_with_provider(
+                    person_image,
+                    garment_image,
+                    category,
+                    provider,
+                    gender,
+                )
+        except TryOnAutomaticProvidersError as error:
+            failures = "; ".join(
+                f"{provider_name}: {_describe_try_on_provider_error(provider_error)}"
+                for provider_name, provider_error in error.failures
+            )
+            self._send_json(
+                {
+                    "error": (
+                        "Fallaron todos los proveedores compatibles del modo "
+                        f"Automático. {failures}"
+                    )
+                },
+                502,
+            )
+            return
+        except TryOnProvidersError as error:
+            self._send_json(
+                {
+                    "error": (
+                        "Fallaron DataToBiz y Try on Clothes Pro. "
+                        f"DataToBiz: {_describe_try_on_provider_error(error.primary_error)}. "
+                        "Try on Clothes Pro: "
+                        f"{_describe_try_on_provider_error(error.fallback_error)}."
+                    )
+                },
+                502,
+            )
+            return
+        except (
+            HTTPError,
+            URLError,
+            TimeoutError,
+            OSError,
+            IncompleteRead,
+            ValueError,
+        ) as error:
+            self.log_error(
+                "Custom garment try-on failed (%s)",
+                type(error).__name__,
+            )
+            self._send_json(
+                {
+                    "error": (
+                        "No se pudo probar la prenda. "
+                        f"{_describe_try_on_provider_error(error)}"
+                    )
+                },
+                502,
+            )
+            return
+        result["detail"] = "Resultado Probador (Mis Prendas)"
         self._send_json(
             {
                 "status": "success",

@@ -8,7 +8,7 @@
   <meta name="supabase-publishable-key" content="{supabase_publishable_key}">
   <title>Calce Wardrobe</title>
   <link rel="icon" type="image/png" href="/assets/calce-isotipo.png">
-  <link rel="stylesheet" href="/styles.css?v=named-saved-outfits-1">
+  <link rel="stylesheet" href="/styles.css?v=ui-sin-espera-1">
 </head>
 <body>
   <header><div class="wrap nav">
@@ -59,13 +59,29 @@
           <a href="/?view=profile#profile-payment" data-profile-payment hidden>Forma de Pago</a>
           <a href="/?view=profile#profile-address" data-profile-address hidden>Dirección</a>
           <a href="/?view=home" data-profile-edit hidden>Tu Calce</a>
+          <button type="button" data-open-saved-calce-profiles>Perfiles Guardados</button>
           <button type="button" data-supabase-sign-out hidden>Cerrar sesión</button>
         </div>
       </details>
     </div>
   </div></header>
   <p class="visually-hidden" data-cart-status role="status" aria-live="polite"></p>
-  {startup_dialogs}
+  <dialog class="saved-calce-profiles-dialog" data-saved-calce-profiles-dialog
+    aria-labelledby="saved-calce-profiles-title">
+    <div class="saved-calce-profiles-content">
+      <header class="saved-calce-profiles-header">
+        <div>
+          <h2 id="saved-calce-profiles-title">Perfiles Guardados</h2>
+          <p>Consulta las fotos, medidas y colores guardados en Tu Calce.</p>
+        </div>
+        <button class="saved-calce-profiles-close" type="button"
+          data-saved-calce-profiles-close>Cerrar</button>
+      </header>
+      <p class="saved-calce-profiles-status" data-saved-calce-profiles-status
+        role="status" aria-live="polite">Inicia sesión para ver tus perfiles guardados.</p>
+      <div class="saved-calce-profiles-list" data-saved-calce-profiles-list></div>
+    </div>
+  </dialog>
   <main>
     <section id="storefront-panel" data-page-panel="storefront"{storefront_panel_hidden}>
       {storefront_content}
@@ -92,9 +108,32 @@
             </div>
           </div>
         </header>
-        <form method="get" action="/" data-style-wizard-form{wizard_form_hidden}>
+        <form method="get" action="/" autocomplete="off"
+          data-style-wizard-form{wizard_form_hidden}>
           <input type="hidden" name="wizard_step" value="{wizard_step}">
+          <input id="remember-me" type="checkbox" hidden disabled>
+          <input id="matices-remember" type="checkbox" hidden disabled>
+          <span id="remember-status" hidden></span>
+          <span id="matices-remember-status" hidden></span>
           <section class="wizard-step" data-wizard-panel="1" aria-labelledby="wizard-photo-title">
+            <section class="calce-saved-photos" aria-labelledby="calce-saved-photos-title">
+              <div class="calce-saved-photos-heading">
+                <h2 id="calce-saved-photos-title">Datos Guardados</h2>
+                <p>Elige datos guardados para reutilizar su foto, medidas y paleta.</p>
+              </div>
+              <p class="calce-saved-photos-status" data-calce-saved-photos-status
+                role="status" aria-live="polite">Cargando tus fotos guardadas…</p>
+              <div class="calce-saved-photos-selector">
+                <label for="calce-saved-photos-select">Datos disponibles</label>
+                <select id="calce-saved-photos-select" data-calce-saved-photos-select
+                  aria-label="Datos guardados de Tu Calce"
+                  aria-describedby="calce-saved-photo-tooltip" disabled>
+                  <option value="">Cargando tus datos guardados…</option>
+                </select>
+                <div class="calce-saved-photo-tooltip" data-calce-saved-photo-tooltip
+                  id="calce-saved-photo-tooltip" role="tooltip" hidden></div>
+              </div>
+            </section>
             <div class="wizard-step-topline">
               <div class="wizard-step-heading">
                 <span class="eyebrow">Paso 1</span>
@@ -106,7 +145,7 @@
                   type="button" disabled>Siguiente</button>
               </div>
             </div>
-            <div class="matices-photo-panel">
+            <div class="matices-photo-panel" data-photo-drop-zone>
               <div class="matices-photo-actions" data-photo-actions>
                 <button class="matices-button matices-button-primary" type="button"
                   data-camera-open>Tomar foto</button>
@@ -115,6 +154,9 @@
                   <span>Elegir foto</span>
                 </label>
               </div>
+              <p class="matices-drop-hint" data-photo-drop-hint>
+                O arrastra una imagen aquí.
+              </p>
               <div class="matices-camera" data-camera-panel hidden>
                 <video id="matices-camera-video" class="matices-camera-preview" autoplay playsinline muted
                   aria-label="Vista en vivo de la cámara"></video>
@@ -128,10 +170,6 @@
                 <img id="matices-preview" alt="Vista previa de la foto seleccionada">
                 <button class="matices-preview-remove" type="button" data-photo-remove
                   aria-label="Eliminar imagen" title="Eliminar imagen">−</button>
-              </div>
-              <div class="matices-remember" id="matices-remember-row" hidden>
-                <label for="matices-remember"><input id="matices-remember" type="checkbox" disabled> Recordar foto en mi cuenta</label>
-                <span id="matices-remember-status" role="status" aria-live="polite"></span>
               </div>
               <p id="matices-status" class="matices-status" aria-live="polite">La foto se analiza al presionar Siguiente.</p>
             </div>
@@ -150,10 +188,6 @@
             </div>
             <section class="wizard-filters" aria-label="Medidas corporales">
               <div class="measurements">{measurement_fields}</div>
-              <div class="remember-me">
-                <label for="remember-me"><input id="remember-me" type="checkbox" disabled> Recordar medidas en mi cuenta</label>
-                <span id="remember-status" role="status" aria-live="polite"></span>
-              </div>
             </section>
           </section>
           <section class="wizard-step" data-wizard-panel="3" aria-labelledby="wizard-summary-title" hidden>
@@ -161,12 +195,13 @@
               <div class="wizard-step-heading">
                 <span class="eyebrow">Paso 3</span>
                 <h2 id="wizard-summary-title">Resumen</h2>
-                <p class="sub">Revisa tu paleta y las tallas estimadas según tus medidas.</p>
               </div>
               <div class="wizard-step-actions">
                 <button class="matices-button wizard-back" type="button" data-wizard-back>Volver</button>
+                <button class="matices-button matices-button-primary" type="button"
+                  data-calce-open-save-dialog>Guardar</button>
                 <button class="matices-button matices-button-primary" type="submit"
-                  name="view" value="catalog">Finalizar</button>
+                  name="view" value="catalog">Salir</button>
               </div>
             </div>
             <section class="wizard-summary" aria-label="Resumen de paleta y tallas">
@@ -198,6 +233,34 @@
             </section>
           </section>
         </form>
+        <dialog class="try-on-cart-choice-dialog saved-outfit-name-dialog calce-save-dialog"
+          data-calce-save-dialog aria-labelledby="calce-save-dialog-title"
+          aria-describedby="calce-save-dialog-help">
+          <form class="saved-outfit-name-form" data-calce-save-form>
+            <header class="try-on-cart-choice-header">
+              <div>
+                <span class="eyebrow">Tu Calce</span>
+                <h2 id="calce-save-dialog-title">Guardar datos</h2>
+                <p id="calce-save-dialog-help">¿Qué nombre le desea colocar a estos datos?</p>
+              </div>
+              <button class="try-on-cart-choice-close" type="button"
+                data-calce-save-close aria-label="Cerrar">×</button>
+            </header>
+            <label class="saved-outfit-name-field" for="calce-photo-name">
+              Nombre
+              <input id="calce-photo-name" name="name" type="text" maxlength="80"
+                autocomplete="off" placeholder="Ej.: Verano 2026" data-calce-photo-name required>
+            </label>
+            <p class="try-on-cart-choice-status" data-calce-photo-save-status
+              role="status" aria-live="polite"></p>
+            <footer class="try-on-cart-choice-footer saved-outfit-form-actions">
+              <button class="matices-button" type="button"
+                data-calce-save-cancel>Cancelar</button>
+              <button class="matices-button matices-button-primary" type="submit"
+                data-calce-save-photo-button>Guardar</button>
+            </footer>
+          </form>
+        </dialog>
         <section class="supabase-account supabase-account-page" data-account-panel
           aria-label="Acceso a tu cuenta"{account_panel_hidden}>
           <a class="account-home-button" href="{storefront_url}"
@@ -670,6 +733,6 @@
       </div>
     </form>
   </dialog>
-  <script src="/app.js?v=catalog-store-filter-1" defer></script>
+  <script src="/app.js?v=ui-sin-espera-1" defer></script>
 </body>
 </html>

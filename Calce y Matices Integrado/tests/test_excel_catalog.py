@@ -357,13 +357,25 @@ class ExcelCatalogTests(unittest.TestCase):
 
     def test_try_on_renders_named_saved_outfit_controls(self):
         page = renderizar_pagina({"view": "try-on"})
+        closet_panel = page.split(
+            'data-try-on-tab-panel="closet"', 1
+        )[1].split("data-vton-create-folder-dialog", 1)[0]
 
         self.assertIn("data-vton-save-outfit", page)
         self.assertIn("data-vton-open-saved-outfits", page)
+        self.assertIn("data-vton-open-saved-outfits", closet_panel)
+        self.assertEqual(page.count("data-vton-open-saved-outfits"), 2)
         self.assertIn("data-vton-save-outfit-dialog", page)
         self.assertIn("data-vton-saved-outfits-dialog", page)
         self.assertIn("data-vton-saved-outfits-list", page)
+        self.assertNotIn("data-vton-saved-outfit-filter-occasion", page)
+        self.assertNotIn("data-vton-saved-outfit-filter-weather", page)
+        self.assertIn("data-vton-saved-outfit-filter-folder", page)
         self.assertIn("Se guardan en este navegador.", page)
+        self.assertGreater(
+            page.index("data-vton-saved-outfits-dialog"),
+            page.index("data-vton-custom-status"),
+        )
 
     def test_page_renders_complete_sortable_and_selectable_catalog(self):
         page = renderizar_pagina(
@@ -805,7 +817,7 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertRegex(
             wizard_page,
             r'<button class="matices-button matices-button-primary" type="submit"\s+'
-            r'name="view" value="catalog">Finalizar</button>',
+            r'name="view" value="catalog">Salir</button>',
         )
 
         query = {
@@ -893,6 +905,8 @@ class ExcelCatalogTests(unittest.TestCase):
             '<div class="matices-photo-actions" data-photo-actions>',
             photo_step,
         )
+        self.assertIn('data-photo-drop-zone', photo_step)
+        self.assertIn("O arrastra una imagen aquí.", photo_step)
         self.assertNotIn(
             "Para continuar al Probador, la foto se guarda temporalmente",
             photo_step,
@@ -901,6 +915,10 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn("<span>Elegir foto</span>", photo_step)
         styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
         self.assertIn(".matices-photo-actions[hidden] { display: none; }", styles)
+        self.assertIn(".matices-photo-panel.is-drag-over", styles)
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('photoDropZone?.addEventListener("drop"', app_script)
+        self.assertIn('candidate.type.startsWith("image/")', app_script)
         self.assertIn(
             "font-size: clamp(10px, 3vw, 20px);",
             styles,
@@ -918,12 +936,14 @@ class ExcelCatalogTests(unittest.TestCase):
             photo_step,
         )
         self.assertIn('aria-label="Eliminar imagen"', photo_step)
-        self.assertIn('id="matices-remember" type="checkbox"', photo_step)
+        self.assertNotIn('id="matices-remember-row"', photo_step)
+        self.assertNotIn("Guardar foto", photo_step)
         self.assertNotIn(
             "Con una cuenta iniciada, la foto, las medidas y la paleta",
             photo_step,
         )
         app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn("Análisis listo. Revisa el resumen de paleta y medidas.", app_script)
         self.assertIn("photoActions.hidden = true;", app_script)
         self.assertIn("photoActions.hidden = false;", app_script)
         self.assertIn("indexedDB.open(rememberedPhotoDatabase, 1)", app_script)
@@ -942,6 +962,92 @@ class ExcelCatalogTests(unittest.TestCase):
         styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
         self.assertIn("aspect-ratio: 10 / 4;", styles)
         self.assertIn("object-fit: contain;", styles)
+
+    def test_saved_calce_photos_show_tooltips_and_can_be_named_in_dialog(self):
+        page = renderizar_pagina({})
+        photo_step = page.split(
+            'data-wizard-panel="1"', 1
+        )[1].split('data-wizard-panel="2"', 1)[0]
+        summary_step = page.split(
+            'data-wizard-panel="3"', 1
+        )[1].split('data-account-panel', 1)[0]
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+        schema = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
+
+        self.assertLess(
+            photo_step.index('class="calce-saved-photos"'),
+            photo_step.index('id="wizard-photo-title"'),
+        )
+        self.assertIn("data-calce-saved-photos-select", photo_step)
+        self.assertIn("data-calce-saved-photos-status", photo_step)
+        self.assertNotIn("data-calce-saved-photos-list", photo_step)
+        self.assertIn(
+            'savedCalcePhotosSelect?.addEventListener("change", async () => {',
+            app_script,
+        )
+        self.assertIn(
+            "data-calce-open-save-dialog>Guardar</button>",
+            summary_step,
+        )
+        self.assertIn(
+            '<button class="matices-button matices-button-primary" type="button"\n'
+            '                  data-calce-open-save-dialog>Guardar</button>',
+            summary_step,
+        )
+        self.assertIn(">Salir</button>", summary_step)
+        self.assertNotIn('type="checkbox"', summary_step)
+        summary_panel = summary_step.split("</section>\n        </form>", 1)[0]
+        self.assertNotIn("Guardar Datos", summary_panel)
+        self.assertNotIn("data-calce-photo-name", summary_panel)
+        self.assertNotIn("Nombre de la foto", summary_panel)
+        self.assertIn("data-calce-save-dialog", page)
+        self.assertIn("¿Qué nombre le desea colocar a estos datos?", page)
+        self.assertIn("data-calce-photo-name", page)
+        self.assertIn(
+            'data-calce-save-photo-button>Guardar</button>',
+            page,
+        )
+        self.assertNotIn(
+            "está lista con su foto, medidas y paleta guardadas.",
+            app_script,
+        )
+        self.assertIn('from("user_calce_photos")', app_script)
+        self.assertIn('.select("photo_name")', app_script)
+        self.assertIn("normalizeCalcePhotoName(photo.photo_name)", app_script)
+        self.assertIn(
+            "Ya existe un dato guardado con ese nombre. Elige otro.",
+            app_script,
+        )
+        self.assertIn(
+            'calceSaveForm?.addEventListener("submit", async event => {',
+            app_script,
+        )
+        self.assertNotIn("if (saveCalcePhotoCheckbox?.checked)", app_script)
+        self.assertIn(
+            "No se pudieron cargar los datos guardados. Inténtalo nuevamente más tarde.",
+            app_script,
+        )
+        self.assertNotIn(
+            "`No se pudieron cargar las fotos guardadas: ${error.message}`",
+            app_script,
+        )
+        self.assertIn("createSignedUrl(record.photo_path, 3600)", app_script)
+        self.assertIn("color_palette: currentPalette", app_script)
+        self.assertIn(
+            ".calce-saved-photo-picker-option:hover",
+            styles,
+        )
+        self.assertIn(
+            ".calce-saved-photo-picker-option:focus-visible",
+            styles,
+        )
+        self.assertIn('setAttribute("role", "combobox")', app_script)
+        self.assertIn('setAttribute("role", "listbox")', app_script)
+        self.assertIn("create table if not exists public.user_calce_photos", schema)
+        self.assertIn("user_calce_photos_user_name_unique_idx", schema)
+        self.assertIn("alter table public.user_calce_photos enable row level security", schema)
+        self.assertIn("Users can read their own Calce photos", schema)
 
     def test_home_wizard_is_embedded_in_page_not_a_floating_dialog(self):
         page = renderizar_pagina({})
@@ -980,7 +1086,13 @@ class ExcelCatalogTests(unittest.TestCase):
 
     def test_wizard_measurement_step_precedes_summary_step(self):
         page = renderizar_pagina(
-            {"wizard_step": "3", "bust": "90", "waist": "74", "hip": "100"}
+            {
+                "view": "home",
+                "wizard_step": "3",
+                "bust": "90",
+                "waist": "74",
+                "hip": "100",
+            }
         )
         wizard = page.split('id="style-wizard"', 1)[1].split("</form>", 1)[0]
         photo_step = wizard.split('data-wizard-panel="1"', 1)[1].split(
@@ -1012,17 +1124,45 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertNotIn('id="matices-result"', wizard)
         self.assertNotIn("Tu paleta recomendada", summary_step)
         self.assertNotIn("Paso 2 de 3", summary_step)
+        self.assertNotIn(
+            "Revisa tu paleta y las tallas estimadas según tus medidas.",
+            summary_step,
+        )
         self.assertIn('<span class="eyebrow">Paso 1</span>', photo_step)
         self.assertIn('<span class="eyebrow">Paso 2</span>', measurement_step)
         self.assertIn('<span class="eyebrow">Paso 3</span>', summary_step)
         self.assertIn('<h2 id="wizard-summary-title">Resumen</h2>', summary_step)
         self.assertIn("Medidas corporales", measurement_step)
+        self.assertNotIn('class="remember-me"', measurement_step)
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn("Medidas guardadas en este navegador.", app_script)
         self.assertIn('name="waist"', measurement_step)
         self.assertIn('data-wizard-next="3">Siguiente</button>', measurement_step)
         self.assertIn(">Volver</button>", measurement_step)
+        for measurement in ("bust", "waist", "hip"):
+            self.assertRegex(
+                measurement_step,
+                rf'name="{measurement}"[^>]*value="">',
+            )
+        home_link = page.split('id="home-link"', 1)[1].split(">", 1)[0]
+        for measurement in ("bust", "waist", "hip", "wizard_step"):
+            self.assertNotIn(f"{measurement}=", home_link)
+        self.assertIn(
+            "rememberCheckbox.checked && !isFreshTuCalceEntry",
+            app_script,
+        )
+        self.assertIn("if (!isFreshTuCalceEntry)", app_script)
         self.assertIn(">Volver</button>", summary_step)
         self.assertIn(">Volver</button>", summary_actions)
-        self.assertIn(">Finalizar</button>", summary_actions)
+        self.assertIn(">Salir</button>", summary_actions)
+        self.assertLess(
+            summary_actions.index(">Volver</button>"),
+            summary_actions.index("data-calce-open-save-dialog>Guardar</button>"),
+        )
+        self.assertLess(
+            summary_actions.index("data-calce-open-save-dialog>Guardar</button>"),
+            summary_actions.index(">Salir</button>"),
+        )
         self.assertNotIn("Elige los colores que usarías", summary_step)
         self.assertNotIn('name="preferred_color"', summary_step)
         self.assertNotIn("Prendas más recomendadas", summary_step)
@@ -1046,7 +1186,7 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn("2 · Medidas", page)
         self.assertIn("3 · Resumen", page)
         self.assertNotIn("Prendas a explorar", summary_step)
-        self.assertIn(">Finalizar</button>", page)
+        self.assertIn(">Salir</button>", page)
         self.assertNotIn(
             "Al continuar, el catálogo usará tus medidas para estimar", summary_step
         )
@@ -1136,6 +1276,12 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertNotIn('>Iniciar sesión</a>', profile_menu)
         self.assertNotIn('>Crear cuenta</a>', profile_menu)
         self.assertIn(
+            'data-open-saved-calce-profiles>Perfiles Guardados</button>',
+            profile_menu,
+        )
+        self.assertIn('data-saved-calce-profiles-dialog', page)
+        self.assertIn('data-saved-calce-profiles-list', page)
+        self.assertIn(
             'href="/?view=profile#profile-account-data" data-profile-account hidden>',
             page,
         )
@@ -1214,6 +1360,8 @@ class ExcelCatalogTests(unittest.TestCase):
         app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
         self.assertIn("profileMenu.hidden = !user", app_script)
         self.assertIn("profileEditLink.hidden = !user", app_script)
+        self.assertIn("renderSavedCalcePhotoTooltip(photo)", app_script)
+        self.assertIn("savedCalceProfilesDialog?.showModal()", app_script)
         self.assertIn("signOutButton.hidden = !user", app_script)
         self.assertIn("supabaseClient.auth.signOut()", app_script)
         self.assertIn("await handleAuthSession(null)", app_script)
@@ -1369,7 +1517,8 @@ class ExcelCatalogTests(unittest.TestCase):
         )
         self.assertNotIn("Volver a la guía", sign_in_page)
 
-        self.assertIn("Recordar medidas", page)
+        self.assertNotIn("Recordar medidas", page)
+        self.assertNotIn("Guardar medidas", page)
         self.assertIn("alter table public.user_profiles enable row level security", schema)
         self.assertIn("alter table public.user_addresses enable row level security", schema)
         self.assertIn("Users can read their own shipping addresses", schema)
@@ -1410,6 +1559,22 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('id="profile-panel" data-page-panel="profile" hidden', try_on_page)
         self.assertIn("data-vton-product-select", try_on_page)
         self.assertIn('data-vton-provider', try_on_page)
+        self.assertIn("data-vton-closet-provider", try_on_page)
+        self.assertIn("data-vton-closet-provider-help", try_on_page)
+        self.assertIn("data-vton-closet-gender", try_on_page)
+        for provider in (
+            "automatic",
+            "rapidapi",
+            "datatobiz",
+            "diffusion",
+            "refiner",
+            "vton4",
+            "clothing_tryon",
+        ):
+            self.assertEqual(
+                try_on_page.count(f'<option value="{provider}">'),
+                2,
+            )
         self.assertIn('<option value="automatic">Automático</option>', try_on_page)
         self.assertIn('value="diffusion"', try_on_page)
         self.assertIn('value="refiner"', try_on_page)
@@ -1418,6 +1583,13 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn("data-vton-gender", try_on_page)
         self.assertIn('<option value="woman" selected>Mujer</option>', try_on_page)
         self.assertIn("data-vton-generate", try_on_page)
+        self.assertIn(
+            'tryOnClosetProviderSelect?.value || "automatic"',
+            app_script,
+        )
+        self.assertNotIn("Ir a Tu Calce para elegir mi foto", try_on_page)
+        self.assertNotIn("data-vton-custom-open-store", try_on_page)
+        self.assertNotIn("tryOnCustomOpenStoreButton", app_script)
         self.assertNotIn("data-vton-cart-confirm", try_on_page)
         self.assertNotIn("Confirmar Prendas", try_on_page)
         self.assertIn("data-vton-cart-total", try_on_page)
@@ -1568,7 +1740,7 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('aria-label="Acceso a tu cuenta">', account_page)
         self.assertNotIn('aria-label="Acceso a tu cuenta" hidden', account_page)
 
-    def test_try_on_restores_the_session_photo_before_enabling_generation(self):
+    def test_try_on_starts_empty_until_a_photo_or_saved_profile_is_selected(self):
         app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
         initializer_start = app_script.index("const initializeTryOnPage = () =>")
         initializer_end = app_script.index(
@@ -1577,10 +1749,35 @@ class ExcelCatalogTests(unittest.TestCase):
         )
         initializer = app_script[initializer_start:initializer_end]
 
-        self.assertIn("loadTryOnPhotoForSession()", initializer)
-        self.assertIn("selectedPhoto = savedPhoto.blob", initializer)
-        self.assertIn("savedPhoto.expiresAt > Date.now()", initializer)
+        self.assertIn("tryOnPhotoSelectionMade = false", initializer)
+        self.assertIn("selectedTuCalcePhoto = null", initializer)
         self.assertIn("syncTryOnPhoto()", initializer)
+        self.assertNotIn("loadTryOnPhotoForSession", initializer)
+        self.assertIn(
+            'initialView !== "try-on"',
+            app_script[app_script.index("const shouldRestoreTryOnPhoto"):]
+        )
+        self.assertIn(
+            "&& tryOnPhotoSelectionMade",
+            app_script[
+                app_script.index("const syncTryOnPhoto = () =>")
+                :app_script.index("const hideTryOnGarmentTooltip")
+            ],
+        )
+        self.assertIn(
+            "tryOnPhotoSelectionMade = true;",
+            app_script[
+                app_script.index(
+                    'tryOnSavedCalcePhotosSelect?.addEventListener("change"'
+                )
+                :app_script.index(
+                    'window.addEventListener("calce:protected-page-visible"',
+                    app_script.index(
+                        'tryOnSavedCalcePhotosSelect?.addEventListener("change"'
+                    ),
+                )
+            ],
+        )
         self.assertIn("await tryOnPhotoSavePromise", app_script)
 
     def test_try_on_photo_removal_keeps_the_source_photo_for_reload(self):
@@ -1600,7 +1797,7 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn(
             "tryOnPhotoDismissed = false;",
             app_script[
-                app_script.index("const showSelectedPhoto = (file")
+                app_script.index("const showSelectedPhoto = (")
                 :app_script.index("const restoreRememberedPhoto = async")
             ],
         )
@@ -1618,7 +1815,8 @@ class ExcelCatalogTests(unittest.TestCase):
         )
         handler = app_script[handler_start:handler_end]
 
-        self.assertIn("showSelectedPhoto(file)", handler)
+        self.assertIn("showSelectedPhoto(file, true, true, false)", handler)
+        self.assertIn("tryOnPhotoSelectionMade = true;", handler)
         self.assertIn("tryOnGalleryPhotoInput?.addEventListener", handler)
         self.assertIn(
             'tryOnCameraOpenButton?.addEventListener("click", async () => {',
@@ -2047,27 +2245,27 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('id="garment-catalog" data-garment-catalog', catalog_page)
         self.assertIn('id="home-panel"', catalog_page)
         self.assertIn("Toma o selecciona una foto", catalog_page)
-        self.assertEqual(catalog_page.count('data-startup-dialog'), 0)
-        self.assertEqual(home_page.count('data-startup-dialog'), 2)
-        self.assertNotIn("Tu guía de calce personal", catalog_page)
         self.assertNotIn("fashion-modish-sample.png", catalog_page)
         self.assertNotIn("welcome-font-sample", catalog_page)
-        self.assertNotIn("Encuentra prendas que podrían quedarte bien.", catalog_page)
         self.assertNotIn("RECOMENDACIÓN ORIENTATIVA", catalog_page)
-        self.assertNotIn("Tu cuerpo, tus preferencias.", catalog_page)
-        self.assertIn(
-            '<p class="welcome-message" id="preferences-title">Tu cuerpo, tus preferencias.</p>',
-            home_page,
-        )
-        self.assertLess(
-            home_page.index("Encuentra prendas que podrían quedarte bien."),
-            home_page.index("Tu cuerpo, tus preferencias."),
-        )
         self.assertNotIn('data-dismiss-dialog', catalog_page)
         self.assertNotIn(
             "Comparamos cintura y cadera con referencias de medidas disponibles",
             catalog_page,
         )
+
+    def test_home_has_no_timed_startup_dialog_or_visual_waits(self):
+        home_page = renderizar_pagina({"view": "home"})
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+
+        self.assertNotIn("data-startup-dialog", home_page)
+        self.assertNotIn("Tu guía de calce personal", home_page)
+        self.assertNotIn("Tu cuerpo, tus preferencias.", home_page)
+        self.assertNotIn("showStartupDialog", app_script)
+        self.assertNotIn('behavior: "smooth"', app_script)
+        self.assertIn("animation-duration: 0s !important", styles)
+        self.assertIn("transition-duration: 0s !important", styles)
 
     def test_page_hides_best_options_heading_until_a_filter_is_selected(self):
         page = renderizar_pagina({})
@@ -2502,11 +2700,8 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('id="measurement-bust"', page)
         self.assertIn("parte más amplia del pecho", page)
         self.assertNotIn("Ver catálogo completo", page)
-        self.assertIn(
-            '<input id="remember-me" type="checkbox" disabled> Recordar medidas en mi cuenta',
-            page,
-        )
-        self.assertIn('id="remember-status"', page)
+        self.assertNotIn("Guardar medidas", page)
+        self.assertNotIn('class="remember-me"', page)
         self.assertIn(
             "Mide alrededor de la parte más estrecha de la cintura "
             "(usualmente justo por encima del ombligo)",
