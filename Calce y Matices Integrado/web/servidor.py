@@ -3893,23 +3893,6 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
     return template.format(
         supabase_url=escape(SUPABASE_URL, quote=True),
         supabase_publishable_key=escape(SUPABASE_PUBLISHABLE_KEY, quote=True),
-        startup_dialogs=(
-            ""
-            if active_view != "home"
-            else (
-                '<dialog class="welcome-dialog" data-startup-dialog '
-                'aria-labelledby="welcome-title">'
-                '<div class="welcome-window">'
-                '<span class="welcome-eyebrow">Tu guía de calce personal</span>'
-                '<h1 id="welcome-title">Encuentra prendas que podrían quedarte bien.</h1>'
-                '</div></dialog>'
-                '<dialog class="welcome-dialog welcome-dialog--second" '
-                'data-startup-dialog aria-labelledby="preferences-title">'
-                '<div class="welcome-window">'
-                '<p class="welcome-message" id="preferences-title">'
-                'Tu cuerpo, tus preferencias.</p></div></dialog>'
-            )
-        ),
         measurement_fields=_measurement_fields(
             {} if active_view == "home" else query
         ),

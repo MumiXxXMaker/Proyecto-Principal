@@ -1085,52 +1085,6 @@ document.querySelectorAll(".product-image").forEach(image => {
   }, { once: true });
 });
 
-const startupDialogs = Array.from(document.querySelectorAll("[data-startup-dialog]"));
-
-const showStartupDialog = index => {
-  if (index >= startupDialogs.length) return;
-  const dialog = startupDialogs[index];
-  let dismissTimer;
-  let closeTimer;
-  let isDismissing = false;
-  const dismissDialog = () => {
-    if (!dialog.open || isDismissing) return;
-    isDismissing = true;
-    window.clearTimeout(dismissTimer);
-    dialog.classList.add("is-dismissing");
-    closeTimer = window.setTimeout(() => {
-      dialog.close();
-      dialog.classList.remove("is-dismissing");
-      showStartupDialog(index + 1);
-    }, 700);
-  };
-
-  dialog.addEventListener("cancel", event => {
-    event.preventDefault();
-    dismissDialog();
-  }, { once: true });
-  dialog.addEventListener("click", event => {
-    if (event.target === dialog) dismissDialog();
-  }, { once: true });
-  dialog.showModal();
-  dismissTimer = window.setTimeout(dismissDialog, 2000);
-  dialog.addEventListener("close", () => {
-    window.clearTimeout(dismissTimer);
-    window.clearTimeout(closeTimer);
-  }, { once: true });
-};
-
-const startupVisitKey = "medidas-startup-dialog-seen";
-const navigationType = performance.getEntriesByType("navigation")[0]?.type;
-const shouldShowStartupDialogs = (
-  sessionStorage.getItem(startupVisitKey) !== "true"
-  || navigationType === "reload"
-);
-if (startupDialogs.length && shouldShowStartupDialogs && !document.getElementById("style-wizard")) {
-  sessionStorage.setItem(startupVisitKey, "true");
-  showStartupDialog(0);
-}
-
 const scrollPositionKey = "medidas-scroll-position";
 const savedScrollPosition = sessionStorage.getItem(scrollPositionKey);
 if (savedScrollPosition !== null) {
@@ -3652,11 +3606,11 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   });
   previousPageButton.addEventListener("click", () => {
     loadPage(currentPage - 1);
-    catalog.scrollIntoView({ behavior: "smooth", block: "start" });
+    catalog.scrollIntoView({ behavior: "auto", block: "start" });
   });
   nextPageButton.addEventListener("click", () => {
     loadPage(currentPage + 1);
-    catalog.scrollIntoView({ behavior: "smooth", block: "start" });
+    catalog.scrollIntoView({ behavior: "auto", block: "start" });
   });
   tryOnButton.addEventListener("click", async () => {
     if (!selectedCatalogGarments.size) return;
@@ -6697,7 +6651,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     updateProgress(currentStep);
     accountLinks.forEach(link => link.removeAttribute("aria-current"));
     document.getElementById("home-link")?.setAttribute("aria-current", "page");
-    wizard.scrollIntoView({ behavior: "smooth", block: "start" });
+    wizard.scrollIntoView({ behavior: "auto", block: "start" });
   };
 
   const showAccount = () => {
@@ -6724,7 +6678,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
         link.removeAttribute("aria-current");
       }
     });
-    wizard.scrollIntoView({ behavior: "smooth", block: "start" });
+    wizard.scrollIntoView({ behavior: "auto", block: "start" });
   };
 
   window.addEventListener("calce:open-account", () => {
