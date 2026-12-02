@@ -2245,27 +2245,32 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('id="garment-catalog" data-garment-catalog', catalog_page)
         self.assertIn('id="home-panel"', catalog_page)
         self.assertIn("Toma o selecciona una foto", catalog_page)
-        self.assertEqual(catalog_page.count('data-startup-dialog'), 0)
-        self.assertEqual(home_page.count('data-startup-dialog'), 2)
-        self.assertNotIn("Tu guía de calce personal", catalog_page)
+        self.assertNotIn("data-startup-dialog", catalog_page)
+        self.assertNotIn("data-startup-dialog", home_page)
+        self.assertNotIn("Tu guía de calce personal", home_page)
         self.assertNotIn("fashion-modish-sample.png", catalog_page)
         self.assertNotIn("welcome-font-sample", catalog_page)
-        self.assertNotIn("Encuentra prendas que podrían quedarte bien.", catalog_page)
+        self.assertNotIn("Encuentra prendas que podrían quedarte bien.", home_page)
         self.assertNotIn("RECOMENDACIÓN ORIENTATIVA", catalog_page)
-        self.assertNotIn("Tu cuerpo, tus preferencias.", catalog_page)
-        self.assertIn(
-            '<p class="welcome-message" id="preferences-title">Tu cuerpo, tus preferencias.</p>',
-            home_page,
-        )
-        self.assertLess(
-            home_page.index("Encuentra prendas que podrían quedarte bien."),
-            home_page.index("Tu cuerpo, tus preferencias."),
-        )
+        self.assertNotIn("Tu cuerpo, tus preferencias.", home_page)
         self.assertNotIn('data-dismiss-dialog', catalog_page)
         self.assertNotIn(
             "Comparamos cintura y cadera con referencias de medidas disponibles",
             catalog_page,
         )
+
+    def test_home_has_no_timed_startup_dialog_or_visual_waits(self):
+        home_page = renderizar_pagina({"view": "home"})
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+
+        self.assertNotIn("data-startup-dialog", home_page)
+        self.assertNotIn("Tu guía de calce personal", home_page)
+        self.assertNotIn("Tu cuerpo, tus preferencias.", home_page)
+        self.assertNotIn("showStartupDialog", app_script)
+        self.assertNotIn('behavior: "smooth"', app_script)
+        self.assertIn("animation-duration: 0s !important", styles)
+        self.assertIn("transition-duration: 0s !important", styles)
 
     def test_page_hides_best_options_heading_until_a_filter_is_selected(self):
         page = renderizar_pagina({})
