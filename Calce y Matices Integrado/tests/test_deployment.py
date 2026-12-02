@@ -21,7 +21,6 @@ from web.servidor import (
     _datatobiz_response_source,
     _datatobiz_try_on_with_fallback,
     _supports_datatobiz_fallback,
-    _try_on_with_fallback,
     _try_on_vton4,
     _try_on_clothing_api,
     renderizar_pagina,
@@ -171,44 +170,6 @@ class DeploymentTests(unittest.TestCase):
         )
         fallback.assert_called_once()
 
-    def test_automatic_try_on_falls_through_available_providers_in_order(self):
-        product = next(
-            product
-            for product in CATALOG_PRODUCTS
-            if _virtual_try_on_category(product) == "upper_body"
-        )
-
-        with patch("web.servidor.RAPIDAPI_KEY", "primary-secret"), \
-                patch(
-                    "web.servidor.DATATOBIZ_RAPIDAPI_KEY",
-                    "datatobiz-secret",
-                ), \
-                patch("web.servidor.RAPIDAPI_DIFFUSION_KEY", "diffusion-secret"), \
-                patch("web.servidor.RAPIDAPI_REFINER_KEY", ""), \
-                patch("web.servidor.RAPIDAPI_VTON4_KEY", ""), \
-                patch("web.servidor.RAPIDAPI_CLOTHING_TRYON_KEY", ""), \
-                patch(
-                    "web.servidor._rapidapi_try_on",
-                    side_effect=ValueError("primary unavailable"),
-                ) as primary, \
-                patch(
-                    "web.servidor._datatobiz_try_on",
-                    side_effect=ValueError("DataToBiz unavailable"),
-                ) as datatobiz, \
-                patch(
-                    "web.servidor._try_on_diffusion",
-                    return_value={"result_image_url": "https://image.example/result.jpg"},
-                ) as diffusion:
-            result = _try_on_with_fallback(b"person", (product,))
-
-        self.assertEqual(
-            result["detail"],
-            "Resultado Probador (respaldo Try-On Diffusion)",
-        )
-        primary.assert_called_once_with(b"person", (product,))
-        datatobiz.assert_called_once_with(b"person", product)
-        diffusion.assert_called_once_with(b"person", product)
-
     def test_catalog_type_filter_groups_and_omits_excluded_types(self):
         page = renderizar_pagina({"view": "catalog"})
         type_filter_start = page.index(
@@ -246,16 +207,7 @@ class DeploymentTests(unittest.TestCase):
 
     def test_virtual_try_on_places_garments_beside_photo_and_selector_below(self):
         panel = _virtual_try_on_panel()
-        self.assertIn('<h2>Tu Foto</h2>', panel)
-        self.assertIn('data-vton-photo-remove aria-label="Eliminar foto de Tu Foto"', panel)
-        self.assertNotIn('data-vton-return-home', panel)
-        self.assertIn('data-vton-camera-open>Tomar foto</button>', panel)
-        self.assertIn('data-vton-camera-panel hidden', panel)
-        self.assertIn('data-vton-camera-video', panel)
-        self.assertIn('data-vton-camera-capture>Capturar foto</button>', panel)
-        self.assertIn('data-vton-camera-cancel>Cancelar</button>', panel)
-        self.assertIn('data-vton-gallery-photo', panel)
-        self.assertIn("<span>Elegir foto</span>", panel)
+        self.assertIn('<h2>Foto de Inicio</h2>', panel)
         self.assertIn('id="try-on-result-title">Resultado Probador</h2>', panel)
         self.assertIn('class="try-on-result-placeholder"', panel)
         self.assertIn('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>', panel)
@@ -278,18 +230,6 @@ class DeploymentTests(unittest.TestCase):
         self.assertLess(
             panel.index("data-vton-output"),
             panel.index("data-vton-product-list"),
-        )
-        self.assertLess(
-            panel.index("data-vton-product-list"),
-            panel.index("data-vton-generate"),
-        )
-        self.assertLess(
-            panel.index("data-vton-generate"),
-            panel.index('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>'),
-        )
-        self.assertLess(
-            panel.index("data-vton-status"),
-            panel.index('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>'),
         )
         self.assertNotIn("Prendas a probar", panel)
         self.assertNotIn("data-vton-garment-list", panel)
@@ -577,11 +517,6 @@ class DeploymentTests(unittest.TestCase):
         with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
                 patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "publishable-key"), \
                 patch("web.servidor.RAPIDAPI_KEY", "rapidapi-secret"), \
-                patch("web.servidor.DATATOBIZ_RAPIDAPI_KEY", "datatobiz-secret"), \
-                patch("web.servidor.RAPIDAPI_DIFFUSION_KEY", ""), \
-                patch("web.servidor.RAPIDAPI_REFINER_KEY", ""), \
-                patch("web.servidor.RAPIDAPI_VTON4_KEY", ""), \
-                patch("web.servidor.RAPIDAPI_CLOTHING_TRYON_KEY", ""), \
                 patch(
                     "web.servidor._supports_datatobiz_fallback",
                     return_value=False,

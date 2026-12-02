@@ -45,8 +45,7 @@ conserva la guía para foto, medidas y recomendaciones de calce.
 
    El filtro **Tipo de prenda** agrupa las prendas superiores e inferiores y los
    vestidos. Omite las opciones **Ropa interior**, **Ropa de playa** y **Ropa**;
-   esas prendas siguen apareciendo al elegir **Todos los tipos**. Cada opción
-   aplica el mismo criterio de coincidencia por palabras que el buscador.
+   esas prendas siguen apareciendo al elegir **Todos los tipos**.
 
 La paleta es una orientación visual; no filtra prendas por color, porque el
 catálogo no contiene datos de color verificados por producto. Las estimaciones
@@ -79,12 +78,12 @@ usa `localhost` en este equipo o sirve la aplicación mediante HTTPS.
 El botón **Probador** usa la foto seleccionada en **Inicio** y una prenda del
 catálogo. Solo las cuentas con sesión iniciada pueden generar una prueba. La
 El selector permite elegir **Automático**, **Try on Clothes Pro**, **DataToBiz**,
-**Try-On Diffusion**, **Try on Clothes Refiner**, **Virtual Try On 4** o
-**Clothing Try-On API**. Automático prueba de arriba hacia abajo los proveedores
-configurados que sean compatibles con las prendas, y continúa con el siguiente
-si uno falla. Try-On Diffusion funciona con una sola prenda y envía los archivos
-al endpoint `/try-on-file`. DataToBiz admite solo una prenda superior individual.
-Al elegir un proveedor directo, no se intenta otro proveedor.
+**Try-On Diffusion** o **Try on Clothes Refiner**. Automático intenta primero
+Try on Clothes Pro y usa DataToBiz como respaldo. Try-On Diffusion funciona
+independientemente con una sola prenda y envía los archivos al endpoint
+`/try-on-file`. DataToBiz también funciona de forma independiente, pero admite
+solo una prenda superior individual. Al elegir cualquiera de esos proveedores
+directos, no se llama a los demás.
 
 En **Probador**, las prendas seleccionadas en **Catálogo** aparecen en el listado
 sin casillas ni botón de confirmación. Al pasar el puntero o el foco por una
@@ -102,9 +101,6 @@ Después de confirmar, las casillas de selección del **Catálogo** para el
 Probador se desmarcan; las prendas agregadas permanecen en el carrito.
 Las categorías que los proveedores no admiten se muestran por separado y no
 pueden seleccionarse para generar una prueba virtual.
-Usa **Guardar conjunto** para nombrar la selección actual y **Mis conjuntos**
-para volver a cargarla o eliminarla. Los conjuntos se conservan en el
-almacenamiento local de este navegador.
 
 Clothes Refiner es una etapa de mejora, no un generador independiente: primero
 solicita una imagen preliminar a Try on Clothes Pro y después la envía junto con
