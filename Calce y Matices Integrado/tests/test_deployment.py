@@ -4,6 +4,7 @@ import json
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -21,6 +22,7 @@ from web.servidor import (
     _datatobiz_response_source,
     _datatobiz_try_on_with_fallback,
     _supports_datatobiz_fallback,
+    _try_on_with_fallback,
     _try_on_vton4,
     _try_on_clothing_api,
     renderizar_pagina,
@@ -64,6 +66,201 @@ class DeploymentTests(unittest.TestCase):
         with urlopen(f"http://127.0.0.1:{server.server_port}/healthz") as response:
             self.assertEqual(response.status, 200)
             self.assertEqual(response.read(), b"ok")
+
+    def test_saved_outfits_filter_by_folder_without_occasion_or_weather_fields(self):
+        page = renderizar_pagina({"view": "try-on"})
+        folder_filter = page.split(
+            "data-vton-saved-outfit-filter-folder", 1
+        )[1].split("</select>", 1)[0]
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        folder_filter_update = app_script.split(
+            "if (tryOnSavedOutfitFolderFilter) {", 1
+        )[1].split("const updateSavedOutfitCount", 1)[0]
+
+        self.assertIn('name="occasion"', page)
+        self.assertIn('name="weather"', page)
+        self.assertIn("Días fríos", page)
+        self.assertIn("Trabajo", page)
+        self.assertIn("Eventos", page)
+        self.assertNotIn("data-vton-saved-outfit-filter-occasion", page)
+        self.assertNotIn("data-vton-saved-outfit-filter-weather", page)
+        self.assertIn("data-vton-saved-outfit-filter-folder", page)
+        self.assertNotIn("Sin carpeta", folder_filter)
+        self.assertNotIn('new Option("Sin carpeta", "")', folder_filter_update)
+        self.assertNotIn('selectedFolder === ""', folder_filter_update)
+
+    def test_saved_calce_profile_details_are_an_overlay_tooltip(self):
+        page = renderizar_pagina({"view": "try-on"})
+        styles = (
+            Path(__file__).resolve().parents[1] / "web" / "styles.css"
+        ).read_text(encoding="utf-8")
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        tooltip_styles = styles.split(
+            ".calce-saved-photo-tooltip {", 1
+        )[1].split("}", 1)[0]
+
+        self.assertIn(
+            'aria-describedby="vton-saved-calce-photo-tooltip"',
+            page,
+        )
+        self.assertIn(
+            'aria-describedby="calce-saved-photo-tooltip"',
+            page,
+        )
+        self.assertIn("data-calce-saved-photos-select", page)
+        self.assertIn("data-vton-saved-calce-photos-select", page)
+        self.assertIn("select.hidden = true", app_script)
+        self.assertIn("position: fixed;", tooltip_styles)
+        self.assertIn(
+            ".calce-saved-photo-picker-option:hover",
+            styles,
+        )
+        self.assertIn(
+            ".calce-saved-photo-picker-option:focus-visible",
+            styles,
+        )
+        self.assertIn('setAttribute("role", "listbox")', app_script)
+        self.assertIn(
+            "showSavedCalcePhotoTooltip(select, option.dataset.value, option)",
+            app_script,
+        )
+        self.assertNotIn(
+            '.calce-saved-photos-selector[data-has-selection="true"]',
+            styles,
+        )
+
+    def test_my_garments_supports_saved_categories_and_outfit_creation(self):
+        page = renderizar_pagina({"view": "try-on"})
+        closet = page.split('data-try-on-tab-panel="closet"', 1)[1]
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        style_sheet = (
+            Path(__file__).resolve().parents[1] / "web" / "styles.css"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('data-vton-custom-garment-save disabled', closet)
+        self.assertIn('data-vton-custom-garment-drop-zone', closet)
+        self.assertIn("arrastra una imagen aquí", closet)
+        self.assertIn("data-vton-saved-calce-photos-select", page)
+        self.assertIn("data-vton-saved-calce-photos-status", page)
+        self.assertIn('data-vton-saved-garments="upper_body"', closet)
+        self.assertIn('data-vton-saved-garments="lower_body"', closet)
+        self.assertIn(
+            'name.className = "closet-garment-name-tooltip-trigger";',
+            app_script,
+        )
+        self.assertIn('name.setAttribute("aria-describedby", tooltipId);', app_script)
+        self.assertIn(
+            'tooltip.className = "closet-garment-image-tooltip";',
+            app_script,
+        )
+        self.assertIn('tooltip.append(image, tooltipName);', app_script)
+        self.assertIn('image.src = imageUrl;', app_script)
+        self.assertIn(".closet-garment-name-tooltip-trigger:hover", style_sheet)
+        self.assertIn(".closet-garment-name-tooltip-trigger:focus", style_sheet)
+        self.assertIn("Prenda Superior", closet)
+        self.assertIn("Prenda Inferior", closet)
+        self.assertIn('data-vton-closet-outfit-form', closet)
+        self.assertIn('data-vton-closet-outfit-name', closet)
+        self.assertIn('data-vton-closet-outfit-garments', closet)
+        self.assertIn('class="closet-outfit-category-card"', closet)
+        self.assertIn("Prendas superiores", closet)
+        self.assertIn("Prendas inferiores", closet)
+        self.assertIn("Prendas completas", closet)
+        self.assertIn('data-vton-closet-outfit-options="upper_body"', closet)
+        self.assertIn('data-vton-closet-outfit-options="lower_body"', closet)
+        self.assertIn('data-vton-closet-outfit-options="dresses"', closet)
+        self.assertIn(
+            ".try-on-closet-outfit-builder { grid-column: 1; grid-row: 1; }",
+            style_sheet,
+        )
+        self.assertIn(
+            ".try-on-closet-library { grid-column: 2; grid-row: 1; }",
+            style_sheet,
+        )
+        self.assertIn(
+            ".try-on-closet-library, .try-on-closet-outfit-builder { grid-column: auto; grid-row: auto; }",
+            style_sheet,
+        )
+        self.assertIn(
+            "grid-template-columns: repeat(2, minmax(0, 1fr));",
+            style_sheet,
+        )
+        self.assertIn(
+            ".closet-outfit-category-card:last-child { grid-column: 1 / -1; }",
+            style_sheet,
+        )
+        self.assertIn(
+            ".closet-outfit-garment-groups { grid-template-columns: 1fr; }",
+            style_sheet,
+        )
+        self.assertIn(
+            ".closet-outfit-garment-options { display: grid; grid-template-columns: 1fr; align-content: start; gap: 3px; min-height: 0; padding: 2px 6px; }",
+            style_sheet,
+        )
+        self.assertIn(
+            ".closet-outfit-category-card h3 { margin: 0; padding: 4px 8px;",
+            style_sheet,
+        )
+        self.assertIn("min-height: 18px;", style_sheet)
+        self.assertNotIn("Selecciona prendas guardadas;", closet)
+        self.assertNotIn("Puedes combinar prendas superiores, inferiores y completas.", closet)
+        self.assertIn('role", "tooltip"', app_script)
+        self.assertIn("Vista previa de ${garment.name}", app_script)
+        self.assertIn('option = document.createElement("button");', app_script)
+        self.assertIn('option.type = "button";', app_script)
+        self.assertIn("option.dataset.garmentId = garment.id;", app_script)
+        self.assertIn('"aria-pressed"', app_script)
+        self.assertIn('option.addEventListener("click"', app_script)
+        self.assertIn("option.append(name, tooltip);", app_script)
+        self.assertNotIn('checkbox.name = "garments";', app_script)
+        self.assertIn(
+            '.closet-outfit-garment-option[aria-pressed="true"]',
+            app_script,
+        )
+        self.assertIn(
+            '.closet-outfit-garment-option[aria-pressed="true"] {',
+            style_sheet,
+        )
+        self.assertNotIn(".closet-outfit-garment-option input", style_sheet)
+        self.assertIn('data-vton-closet-outfit-folder', closet)
+        self.assertIn('new Option("+ Crear carpeta", "")', app_script)
+        self.assertIn('selectedOption?.dataset.action === "create-folder"', app_script)
+        self.assertIn('tryOnClosetOutfitFolder.value = folder;', app_script)
+        save_garment = app_script.split(
+            "const saveCurrentClosetGarment = async () => {", 1
+        )[1].split("const setCustomGarmentPreview", 1)[0]
+        self.assertLess(
+            save_garment.index("await writeClosetGarment(garment);"),
+            save_garment.index("clearCustomGarmentPreview();"),
+        )
+        self.assertIn("Ya puedes cargar otra imagen.", save_garment)
+        self.assertIn('deleteButton.textContent = "-";', app_script)
+        self.assertIn('useButton.textContent = "↻";', app_script)
+        self.assertIn('actions.append(deleteButton, useButton);', app_script)
+        self.assertIn('card.append(name, actions);', app_script)
+        self.assertIn("const deleteClosetGarment = async id => {", app_script)
+        self.assertIn(
+            "Al eliminarla, también se eliminarán esos conjuntos.",
+            app_script,
+        )
+        self.assertLess(
+            closet.index("Nombre de la prenda"),
+            closet.index("Tomar foto"),
+        )
+        self.assertLess(
+            closet.index("Tipo de prenda"),
+            closet.index("Tomar foto"),
+        )
+        self.assertLess(
+            closet.index("Tomar foto"),
+            closet.index("Elegir foto"),
+        )
 
     def test_virtual_try_on_product_search_returns_catalog_matches(self):
         server = self.start_server()
@@ -170,6 +367,44 @@ class DeploymentTests(unittest.TestCase):
         )
         fallback.assert_called_once()
 
+    def test_automatic_try_on_falls_through_available_providers_in_order(self):
+        product = next(
+            product
+            for product in CATALOG_PRODUCTS
+            if _virtual_try_on_category(product) == "upper_body"
+        )
+
+        with patch("web.servidor.RAPIDAPI_KEY", "primary-secret"), \
+                patch(
+                    "web.servidor.DATATOBIZ_RAPIDAPI_KEY",
+                    "datatobiz-secret",
+                ), \
+                patch("web.servidor.RAPIDAPI_DIFFUSION_KEY", "diffusion-secret"), \
+                patch("web.servidor.RAPIDAPI_REFINER_KEY", ""), \
+                patch("web.servidor.RAPIDAPI_VTON4_KEY", ""), \
+                patch("web.servidor.RAPIDAPI_CLOTHING_TRYON_KEY", ""), \
+                patch(
+                    "web.servidor._rapidapi_try_on",
+                    side_effect=ValueError("primary unavailable"),
+                ) as primary, \
+                patch(
+                    "web.servidor._datatobiz_try_on",
+                    side_effect=ValueError("DataToBiz unavailable"),
+                ) as datatobiz, \
+                patch(
+                    "web.servidor._try_on_diffusion",
+                    return_value={"result_image_url": "https://image.example/result.jpg"},
+                ) as diffusion:
+            result = _try_on_with_fallback(b"person", (product,))
+
+        self.assertEqual(
+            result["detail"],
+            "Resultado Probador (respaldo Try-On Diffusion)",
+        )
+        primary.assert_called_once_with(b"person", (product,))
+        datatobiz.assert_called_once_with(b"person", product)
+        diffusion.assert_called_once_with(b"person", product)
+
     def test_catalog_type_filter_groups_and_omits_excluded_types(self):
         page = renderizar_pagina({"view": "catalog"})
         type_filter_start = page.index(
@@ -207,7 +442,20 @@ class DeploymentTests(unittest.TestCase):
 
     def test_virtual_try_on_places_garments_beside_photo_and_selector_below(self):
         panel = _virtual_try_on_panel()
-        self.assertIn('<h2>Foto de Inicio</h2>', panel)
+        self.assertIn('data-try-on-tab="store">Tienda</button>', panel)
+        self.assertIn('data-try-on-tab="closet">Mis Prendas</button>', panel)
+        self.assertIn('data-try-on-tab-panel="store"', panel)
+        self.assertIn('data-try-on-tab-panel="closet" hidden', panel)
+        self.assertIn('<h2>Tu Foto</h2>', panel)
+        self.assertIn('data-vton-photo-remove aria-label="Eliminar foto de Tu Foto"', panel)
+        self.assertNotIn('data-vton-return-home', panel)
+        self.assertIn('data-vton-camera-open>Tomar foto</button>', panel)
+        self.assertIn('data-vton-camera-panel hidden', panel)
+        self.assertIn('data-vton-camera-video', panel)
+        self.assertIn('data-vton-camera-capture>Capturar foto</button>', panel)
+        self.assertIn('data-vton-camera-cancel>Cancelar</button>', panel)
+        self.assertIn('data-vton-gallery-photo', panel)
+        self.assertIn("<span>Elegir foto</span>", panel)
         self.assertIn('id="try-on-result-title">Resultado Probador</h2>', panel)
         self.assertIn('class="try-on-result-placeholder"', panel)
         self.assertIn('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>', panel)
@@ -231,6 +479,18 @@ class DeploymentTests(unittest.TestCase):
             panel.index("data-vton-output"),
             panel.index("data-vton-product-list"),
         )
+        self.assertLess(
+            panel.index("data-vton-product-list"),
+            panel.index("data-vton-generate"),
+        )
+        self.assertLess(
+            panel.index("data-vton-generate"),
+            panel.index('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>'),
+        )
+        self.assertLess(
+            panel.index("data-vton-status"),
+            panel.index('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>'),
+        )
         self.assertNotIn("Prendas a probar", panel)
         self.assertNotIn("data-vton-garment-list", panel)
         self.assertIn('data-vton-product-group="upper_body"', panel)
@@ -242,6 +502,27 @@ class DeploymentTests(unittest.TestCase):
         self.assertNotIn("recorte de la parte superior de tu foto", panel)
         self.assertNotIn("se comparten con RapidAPI", panel)
         self.assertNotIn("Blusa Básica Pabilo", panel)
+        self.assertIn('data-vton-custom-garment-camera', panel)
+        self.assertIn('data-vton-custom-garment-gallery', panel)
+        self.assertIn('data-vton-custom-garment-category', panel)
+        self.assertIn('data-vton-custom-generate disabled', panel)
+        self.assertIn("Try on Clothes Pro", panel)
+        self.assertIn('data-vton-closet-person-preview', panel)
+        self.assertIn('data-vton-closet-person-remove', panel)
+        self.assertIn('data-vton-closet-person-drop-zone', panel)
+        self.assertIn('data-vton-closet-person-camera', panel)
+        self.assertIn('data-vton-closet-person-gallery', panel)
+        self.assertIn('data-vton-closet-person-actions', panel)
+        self.assertIn("o arrastra una foto aquí", panel)
+        self.assertIn(
+            'alt="Foto personal seleccionada para Mis Prendas"',
+            panel,
+        )
+        self.assertIn("seleccionaste en Tu Calce", panel)
+        self.assertIn('data-vton-save-outfit-folder', panel)
+        self.assertIn('data-vton-create-folder-form', panel)
+        self.assertIn('data-vton-create-folder-open', panel)
+        self.assertIn('data-vton-saved-outfit-filter-folder', panel)
         self.assertLess(
             panel.index("data-vton-output"),
             panel.index("data-vton-result"),
@@ -249,6 +530,22 @@ class DeploymentTests(unittest.TestCase):
         self.assertLess(
             panel.index("data-vton-result"),
             panel.index("data-vton-product-list"),
+        )
+
+    def test_my_garments_uses_the_photo_selected_in_tu_calce(self):
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            'const tuCalcePhotoSessionKey = "calce-tu-calce-photo-key";',
+            app_script,
+        )
+        self.assertIn("optimizeTryOnPhoto(selectedTuCalcePhoto)", app_script)
+        self.assertIn("showSelectedPhoto(file, true, true, false)", app_script)
+        self.assertIn(
+            "removeTryOnPhotoForSession(tuCalcePhotoSessionKey)",
+            app_script,
         )
 
     def test_try_on_recommendations_show_fit_comparison_against_user_measurements(self):
@@ -395,6 +692,103 @@ class DeploymentTests(unittest.TestCase):
             "try-on-clothes-pro.p.rapidapi.com",
         )
 
+    def test_virtual_try_on_accepts_a_user_garment_photo(self):
+        server = self.start_server()
+        person_image = _jpeg_fixture(320, 420)
+        garment_image = _jpeg_fixture(420, 520)
+        request = Request(
+            f"http://127.0.0.1:{server.server_port}/api/try-on",
+            data=json.dumps(
+                {
+                    "person_image_base64": base64.b64encode(
+                        person_image
+                    ).decode("ascii"),
+                    "garment_image_base64": base64.b64encode(
+                        garment_image
+                    ).decode("ascii"),
+                    "garment_category": "upper_body",
+                }
+            ).encode("utf-8"),
+            headers={
+                "Authorization": "Bearer supabase-access-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+
+        with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
+                patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "publishable-key"), \
+                patch("web.servidor.RAPIDAPI_KEY", "rapidapi-secret"), \
+                patch(
+                    "web.servidor._supabase_user_for_token",
+                    return_value={"id": "user-123"},
+                ), \
+                patch(
+                    "web.servidor._rapidapi_try_on_with_garments",
+                    return_value={"result_image_url": "https://images.example/result.jpg"},
+                ) as try_on:
+            with urlopen(request) as response:
+                data = json.loads(response.read())
+
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(data["detail"], "Resultado Probador (Mis Prendas)")
+        self.assertEqual(data["result_image_url"], "https://images.example/result.jpg")
+        person, garments = try_on.call_args.args
+        self.assertEqual(person[:2], b"\xff\xd8")
+        self.assertEqual(set(garments), {"top_garment"})
+        self.assertEqual(garments["top_garment"][0], "my-top-garment.jpg")
+        self.assertEqual(garments["top_garment"][2], "image/jpeg")
+        self.assertTrue(garments["top_garment"][1].startswith(b"\xff\xd8"))
+
+    def test_virtual_try_on_routes_user_garment_to_selected_provider(self):
+        server = self.start_server()
+        person_image = _jpeg_fixture(320, 420)
+        garment_image = _jpeg_fixture(420, 520)
+        request = Request(
+            f"http://127.0.0.1:{server.server_port}/api/try-on",
+            data=json.dumps(
+                {
+                    "person_image_base64": base64.b64encode(
+                        person_image
+                    ).decode("ascii"),
+                    "garment_image_base64": base64.b64encode(
+                        garment_image
+                    ).decode("ascii"),
+                    "garment_category": "lower_body",
+                    "provider": "vton4",
+                    "gender": "man",
+                }
+            ).encode("utf-8"),
+            headers={
+                "Authorization": "Bearer supabase-access-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+
+        with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
+                patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "publishable-key"), \
+                patch("web.servidor.RAPIDAPI_VTON4_KEY", "vton4-secret"), \
+                patch(
+                    "web.servidor._supabase_user_for_token",
+                    return_value={"id": "user-123"},
+                ), \
+                patch(
+                    "web.servidor._try_on_vton4_with_images",
+                    return_value={
+                        "result_image_data_url": "data:image/jpeg;base64,AA=="
+                    },
+                ) as try_on:
+            with urlopen(request) as response:
+                data = json.loads(response.read())
+
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(data["detail"], "Resultado Probador (Mis Prendas)")
+        try_on.assert_called_once()
+        person, garment = try_on.call_args.args
+        self.assertTrue(person.startswith(b"\xff\xd8"))
+        self.assertTrue(garment.startswith(b"\xff\xd8"))
+
     def test_virtual_try_on_combines_one_upper_and_one_lower_garment(self):
         server = self.start_server()
         top_product = next(
@@ -517,6 +911,11 @@ class DeploymentTests(unittest.TestCase):
         with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
                 patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "publishable-key"), \
                 patch("web.servidor.RAPIDAPI_KEY", "rapidapi-secret"), \
+                patch("web.servidor.DATATOBIZ_RAPIDAPI_KEY", "datatobiz-secret"), \
+                patch("web.servidor.RAPIDAPI_DIFFUSION_KEY", ""), \
+                patch("web.servidor.RAPIDAPI_REFINER_KEY", ""), \
+                patch("web.servidor.RAPIDAPI_VTON4_KEY", ""), \
+                patch("web.servidor.RAPIDAPI_CLOTHING_TRYON_KEY", ""), \
                 patch(
                     "web.servidor._supports_datatobiz_fallback",
                     return_value=False,

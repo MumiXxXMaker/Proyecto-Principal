@@ -2,6 +2,12 @@ let resolveAuthStateReady;
 window.calceAuthStateReady = new Promise(resolve => {
   resolveAuthStateReady = resolve;
 });
+const initialPageQuery = new URLSearchParams(window.location.search);
+const initialPageView = initialPageQuery.get("view");
+const isFreshTuCalceEntry = (
+  initialPageView === "home"
+  || (!initialPageView && initialPageQuery.has("wizard_step"))
+);
 
 const protectedPagePanelIds = {
   home: "home-panel",
@@ -651,6 +657,18 @@ document.querySelectorAll('[name="bust"], [name="waist"], [name="hip"]')
     renderCart();
   });
 
+  window.addEventListener("calce:clear-shopping-cart", () => {
+    try {
+      localStorage.removeItem(storageKey);
+      items = [];
+      closeRecommendations();
+      renderCart();
+    } catch (error) {
+      if (status) status.textContent = "No se pudo borrar el carrito guardado.";
+      console.error("No se pudo borrar el carrito guardado.", error);
+    }
+  });
+
   window.addEventListener("calce:catalog-cards-rendered", updateAddButtons);
 
   renderCart();
@@ -1142,97 +1160,63 @@ const syncCatalogLinkMeasurements = () => {
   });
 };
 
+const syncCatalogMeasurementForm = measurements => {
+  const form = document.querySelector("[data-catalog-measurement-form]");
+  if (!form) return;
+  let changed = false;
+  Object.entries(measurements).forEach(([name, value]) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return;
+    const field = form.querySelector(`[name="${name}"]`);
+    if (field && field.value !== String(value)) {
+      field.value = String(value);
+      changed = true;
+    }
+  });
+  if (changed) {
+    window.dispatchEvent(new Event("calce:catalog-profile-measurements-loaded"));
+  }
+};
+
+window.addEventListener("calce:catalog-profile-measurements-loaded", () => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("view") !== "try-on") return;
+  const form = document.querySelector("[data-catalog-measurement-form]");
+  if (!form) return;
+  ["bust", "waist", "hip"].forEach(name => {
+    const value = form.querySelector(`[name="${name}"]`)?.value.trim();
+    if (value) params.set(name, value);
+  });
+  const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (nextUrl !== currentUrl) window.location.replace(nextUrl);
+});
+
 document.querySelectorAll('form[action="/"]').forEach(form => {
   const rememberCheckbox = form.querySelector("#remember-me");
-  const rememberStatus = form.querySelector("#remember-status");
   const measurementFields = Array.from(
     form.querySelectorAll('.measurement-input[name]')
   );
+  const isStyleWizardForm = form.matches("[data-style-wizard-form]");
   const rememberedEnabledKey = "medidas-remember-enabled";
   const rememberedValuesKey = "medidas-remember-values";
-  const isCatalogView = new URLSearchParams(window.location.search).get("view") === "catalog";
-  const isStyleWizardForm = form.matches("[data-style-wizard-form]");
-
   const showRememberStatus = message => {
-    if (rememberStatus) rememberStatus.textContent = message;
+    const status = document.getElementById("remember-status");
+    if (status) status.textContent = message;
   };
   const showPhotoRememberStatus = message => {
-    const photoStatus = document.getElementById("matices-remember-status");
-    if (photoStatus) photoStatus.textContent = message;
+    const status = document.getElementById("matices-remember-status");
+    if (status) status.textContent = message;
   };
-  const readMeasurementValues = () => Object.fromEntries(
-    measurementFields.map(field => [field.name, field.value])
-  );
   const saveMeasurements = () => {
     localStorage.setItem(rememberedEnabledKey, "true");
-    localStorage.setItem(rememberedValuesKey, JSON.stringify(readMeasurementValues()));
+    localStorage.setItem(rememberedValuesKey, JSON.stringify(
+      Object.fromEntries(measurementFields.map(field => [field.name, field.value])),
+    ));
   };
-
-  if (rememberCheckbox) {
-    try {
-      rememberCheckbox.checked = localStorage.getItem(rememberedEnabledKey) === "true";
-      const storedValues = localStorage.getItem(rememberedValuesKey);
-      const currentValues = readMeasurementValues();
-      const hasCurrentMeasurement = Object.values(currentValues).some(Boolean);
-      if (
-        rememberCheckbox.checked
-        && storedValues
-        && window.calceAuthenticated === true
-      ) {
-        const parsedValues = JSON.parse(storedValues);
-        if (!parsedValues || typeof parsedValues !== "object" || Array.isArray(parsedValues)) {
-          throw new Error("Las medidas recordadas tienen un formato inválido.");
-        }
-        if (!isCatalogView) {
-          measurementFields.forEach(field => {
-            if (!field.value && typeof parsedValues[field.name] === "string") {
-              field.value = parsedValues[field.name];
-            }
-          });
-          if (!isStyleWizardForm && Object.values(readMeasurementValues()).some(Boolean)) {
-            form.requestSubmit();
-          }
-        }
-      }
-    } catch (error) {
-      rememberCheckbox.checked = false;
-      showRememberStatus("No se pudieron recuperar las medidas guardadas.");
-      console.error("No se pudieron recuperar las medidas guardadas.", error);
-    }
-
-    rememberCheckbox.addEventListener("change", () => {
-      try {
-        if (rememberCheckbox.checked) {
-          saveMeasurements();
-          showRememberStatus("Medidas guardadas en este navegador.");
-        } else {
-          try {
-            localStorage.removeItem(rememberedEnabledKey);
-            localStorage.removeItem(rememberedValuesKey);
-          } catch (error) {
-            console.error("No se pudieron eliminar las medidas locales de una sesión anónima.", error);
-          }
-          showRememberStatus("Se borraron las medidas guardadas.");
-        }
-      } catch (error) {
-        showRememberStatus("No se pudieron guardar las medidas en este navegador.");
-        console.error("No se pudieron actualizar las medidas guardadas.", error);
-      }
-    });
-  }
 
   form.addEventListener("submit", () => {
     if (!isStyleWizardForm) {
       sessionStorage.setItem(scrollPositionKey, String(window.scrollY));
-    }
-    if (rememberCheckbox?.checked) {
-      try {
-        saveMeasurements();
-        showRememberStatus("Medidas guardadas en este navegador.");
-      } catch (error) {
-        showRememberStatus("No se pudieron guardar las medidas en este navegador.");
-        console.error("No se pudieron guardar las medidas.", error);
-      }
     }
   });
   form.querySelectorAll('input[name], select[name]').forEach(field => {
@@ -1244,14 +1228,6 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
   measurementFields.forEach(field => {
     field.addEventListener("input", () => {
       syncCatalogLinkMeasurements();
-      if (!rememberCheckbox.checked) return;
-      try {
-        saveMeasurements();
-        showRememberStatus("Medidas guardadas en este navegador.");
-      } catch (error) {
-        showRememberStatus("No se pudieron guardar las medidas en este navegador.");
-        console.error("No se pudieron guardar las medidas.", error);
-      }
     });
   });
 
@@ -1974,11 +1950,33 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       profileFirstNameInput, profileLastNameInput,
       profilePhoneInput, profileBustInput, profileWaistInput, profileHipInput,
     ].filter(Boolean);
-    const requestedReturnView = new URLSearchParams(window.location.search).get("return_view");
-    let authReturnView = ["storefront", "home", "try-on", "profile", "checkout"].includes(requestedReturnView)
+    const authReturnViews = [
+      "storefront", "home", "catalog", "cart", "checkout", "try-on",
+      "profile", "info", "favorites",
+    ];
+    const authQuery = new URLSearchParams(window.location.search);
+    const requestedReturnView = authQuery.get("return_view");
+    let authReturnView = authReturnViews.includes(requestedReturnView)
       ? requestedReturnView
       : "storefront";
-    let returnToHomeAfterSignIn = false;
+    const safeAuthReturnUrl = value => {
+      if (!value) return "";
+      try {
+        const target = new URL(value, window.location.origin);
+        const targetView = target.searchParams.get("view") || "storefront";
+        if (
+          target.origin !== window.location.origin
+          || target.pathname !== "/"
+          || !authReturnViews.includes(targetView)
+        ) return "";
+        return `${target.pathname}${target.search}${target.hash}`;
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        return "";
+      }
+    };
+    let authReturnUrl = safeAuthReturnUrl(authQuery.get("return_to"))
+      || `/?view=${authReturnView}`;
     let authMode = new URLSearchParams(window.location.search).get("auth_mode") === "sign-up"
       ? "sign-up"
       : "sign-in";
@@ -2300,13 +2298,18 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       });
     };
     const redirectUnauthenticatedView = () => {
-      const view = new URLSearchParams(window.location.search).get("view");
+      const currentUrl = new URLSearchParams(window.location.search);
+      const view = currentUrl.get("view");
       if (!["home", "try-on", "profile"].includes(view)) return;
       authReturnView = view;
+      authReturnUrl = safeAuthReturnUrl(
+        `${window.location.pathname}${window.location.search}${window.location.hash}`,
+      ) || `/?view=${view}`;
       const accountQuery = new URLSearchParams({
         view: "account",
         auth_mode: "sign-in",
         return_view: view,
+        return_to: authReturnUrl,
       });
       window.location.replace(`/?${accountQuery}`);
     };
@@ -2550,6 +2553,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         waist: data.waist,
         hip: data.hip,
       };
+      syncCatalogMeasurementForm(profileMeasures);
       [[profileBustInput, "bust"], [profileWaistInput, "waist"], [profileHipInput, "hip"]]
         .forEach(([input, name]) => {
           if (input) input.value = typeof profileMeasures[name] === "number"
@@ -2559,7 +2563,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       rememberCheckbox.checked = (
         data.remember_measurements === true || data.remember_photo === true
       );
-      if (rememberCheckbox.checked) {
+      if (rememberCheckbox.checked && !isFreshTuCalceEntry) {
         measurementFields.forEach(field => {
           const value = typeof profileMeasures[field.name] === "number"
             ? profileMeasures[field.name]
@@ -2577,12 +2581,22 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       }
       if (Array.isArray(data.color_palette)) {
         window.dispatchEvent(new CustomEvent("matices:restore-palette", {
-          detail: { palette: rememberCheckbox.checked ? data.color_palette : [] },
+          detail: {
+            palette: (
+              rememberCheckbox.checked && !isFreshTuCalceEntry
+                ? data.color_palette
+                : []
+            ),
+          },
         }));
       }
       rememberPhotoInput.checked = data.remember_photo === true;
       rememberedPhotoPath = data.photo_path;
-      if (rememberPhotoInput.checked && rememberedPhotoPath) {
+      if (
+        rememberPhotoInput.checked
+        && rememberedPhotoPath
+        && !isFreshTuCalceEntry
+      ) {
         if (rememberedPhotoPath !== profilePhotoPath(user)) {
           throw new Error("La ruta de la foto del perfil no es válida.");
         }
@@ -2621,6 +2635,8 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       if (!user) {
         if (previousUserId) {
           pendingPhotoRemember = false;
+          clearSelectedCatalogGarments();
+          window.dispatchEvent(new Event("calce:clear-shopping-cart"));
           window.dispatchEvent(new CustomEvent("matices:clear-account-data"));
         }
         savedProfileFirstName = "";
@@ -2670,10 +2686,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       }
       finishAuthStateInitialization(true);
       if (new URLSearchParams(window.location.search).get("view") === "account") {
-        window.location.assign(`/?view=${authReturnView}`);
-      } else if (returnToHomeAfterSignIn) {
-        returnToHomeAfterSignIn = false;
-        window.location.assign("/?view=storefront");
+        window.location.assign(authReturnUrl);
       }
     };
     const credentials = () => {
@@ -2705,10 +2718,18 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
     });
     document.querySelectorAll("[data-open-account]").forEach(link => {
       link.addEventListener("click", event => {
-        if (link.dataset.openAccount === "sign-in") {
-          authReturnView = "storefront";
-          returnToHomeAfterSignIn = true;
+        const currentQuery = new URLSearchParams(window.location.search);
+        const currentView = currentQuery.get("view");
+        if (currentView && currentView !== "account" && authReturnViews.includes(currentView)) {
+          authReturnView = currentView;
+          authReturnUrl = safeAuthReturnUrl(
+            `${window.location.pathname}${window.location.search}${window.location.hash}`,
+          ) || `/?view=${currentView}`;
         }
+        const accountUrl = new URL(link.href, window.location.origin);
+        accountUrl.searchParams.set("return_view", authReturnView);
+        accountUrl.searchParams.set("return_to", authReturnUrl);
+        link.href = `${accountUrl.pathname}${accountUrl.search}${accountUrl.hash}`;
         const homePanel = document.querySelector('[data-page-panel="home"]');
         if (homePanel?.hidden) return;
         event.preventDefault();
@@ -2751,6 +2772,11 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       if (!values || !supabaseClient) return;
       signUpButton.disabled = true;
       try {
+        const emailRedirectUrl = new URL("/", window.location.origin);
+        emailRedirectUrl.searchParams.set("view", "account");
+        emailRedirectUrl.searchParams.set("auth_mode", "sign-in");
+        emailRedirectUrl.searchParams.set("return_view", authReturnView);
+        emailRedirectUrl.searchParams.set("return_to", authReturnUrl);
         const { data, error } = await supabaseClient.auth.signUp({
           email: values.email,
           password: values.password,
@@ -2759,10 +2785,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
               first_name: values.firstName,
               last_name: values.lastName,
             },
-            emailRedirectTo: new URL(
-              `/?view=account&auth_mode=sign-in&return_view=${authReturnView}`,
-              window.location.origin,
-            ).toString(),
+            emailRedirectTo: emailRedirectUrl.toString(),
           },
         });
         if (error) {
@@ -3100,6 +3123,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const itemsContainer = catalog.querySelector("[data-catalog-items]");
   const searchForm = catalog.querySelector("[data-catalog-search-form]");
   const searchInput = searchForm?.querySelector("[data-catalog-search]");
+  const storeFilter = catalog.querySelector("[data-catalog-store-filter]");
   const typeFilter = catalog.querySelector("[data-catalog-type-filter]");
   const sizeFilter = catalog.querySelector("[data-catalog-size-filter]");
   const brandFilter = catalog.querySelector("[data-catalog-brand-filter]");
@@ -3146,7 +3170,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   }
 
   if (
-    !sortSelect || !itemsContainer || !searchInput ||
+    !sortSelect || !itemsContainer || !searchInput || !storeFilter ||
     !searchForm || !typeFilter || !sizeFilter || !brandFilter ||
     !minPriceFilter || !maxPriceFilter || !resultCount ||
     !selectionStatus || !tryOnButton ||
@@ -3162,7 +3186,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   let requestNumber = 0;
   let activeController;
   let searchTimer;
-  let pendingParisSizeSelection = null;
+  let pendingCatalogSizeSelection = null;
 
   const updateSelection = () => {
     const count = selectedCatalogGarments.size;
@@ -3177,6 +3201,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
 
   const updateFilterSummary = () => {
     const activeFilters = [
+      storeFilter,
       typeFilter,
       sizeFilter,
       brandFilter,
@@ -3205,9 +3230,13 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const updateHeading = () => {
     if (!heading) return;
     const searchTerm = searchInput.value.trim();
+    heading.classList.toggle(
+      "catalog-heading-title--search",
+      Boolean(searchTerm),
+    );
     heading.textContent = searchTerm
       ? `Tus resultados de búsqueda para ${searchTerm}`
-      : "Catálogo completo de prendas";
+      : "Catálogo";
   };
 
   const updateResultTotal = total => {
@@ -3231,6 +3260,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
         catalogSelectionStorageKey,
         JSON.stringify(Array.from(selectedCatalogGarments.values())),
       );
+      window.dispatchEvent(new Event("calce:catalog-selection-updated"));
       return true;
     } catch (error) {
       if (previousProduct) {
@@ -3244,7 +3274,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   };
 
-  const selectedParisSize = () => {
+  const selectedCatalogSize = () => {
     if (!parisSizeSelectField?.hidden) {
       const selectedOption = parisSizeSelect?.selectedOptions[0];
       return selectedOption && !selectedOption.disabled
@@ -3254,14 +3284,14 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (!parisSizeTextField?.hidden) return parisSizeTextInput?.value.trim() || "";
     return "";
   };
-  const updateParisSizeConfirmButton = () => {
+  const updateCatalogSizeConfirmButton = () => {
     if (parisSizeConfirmButton) {
-      parisSizeConfirmButton.disabled = !selectedParisSize();
+      parisSizeConfirmButton.disabled = !selectedCatalogSize();
     }
   };
-  const openParisSizeDialog = (checkbox, sizeInput, confirmSelection) => {
+  const openCatalogSizeDialog = (checkbox, sizeInput, confirmSelection) => {
     if (!parisSizeDialog || !parisSizeSelect || !parisSizeTextInput || !sizeInput) {
-      resultCount.textContent = "No se pudo abrir la selección de talla para París.";
+      resultCount.textContent = "No se pudo abrir la selección de talla.";
       return false;
     }
     const availableOptions = sizeInput.tagName === "SELECT"
@@ -3289,35 +3319,35 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
           ? ""
           : "No hay tallas con stock disponibles.";
     }
-    pendingParisSizeSelection = { checkbox, confirmSelection };
-    updateParisSizeConfirmButton();
+    pendingCatalogSizeSelection = { checkbox, confirmSelection };
+    updateCatalogSizeConfirmButton();
     parisSizeDialog.showModal();
     (hasAvailableSizes ? parisSizeSelect : parisSizeTextInput).focus();
     return true;
   };
   parisSizeSelect?.addEventListener("change", () => {
     if (parisSizeStatus) parisSizeStatus.textContent = "";
-    updateParisSizeConfirmButton();
+    updateCatalogSizeConfirmButton();
   });
-  parisSizeTextInput?.addEventListener("input", updateParisSizeConfirmButton);
+  parisSizeTextInput?.addEventListener("input", updateCatalogSizeConfirmButton);
   parisSizeConfirmButton?.addEventListener("click", () => {
-    const selectedSize = selectedParisSize();
-    if (!pendingParisSizeSelection) return;
+    const selectedSize = selectedCatalogSize();
+    if (!pendingCatalogSizeSelection) return;
     if (!selectedSize) {
       if (parisSizeStatus) parisSizeStatus.textContent = "Selecciona o escribe una talla.";
       return;
     }
-    const pendingSelection = pendingParisSizeSelection;
-    pendingParisSizeSelection = null;
+    const pendingSelection = pendingCatalogSizeSelection;
+    pendingCatalogSizeSelection = null;
     pendingSelection.confirmSelection(selectedSize);
     parisSizeDialog?.close();
   });
   parisSizeCloseButton?.addEventListener("click", () => parisSizeDialog?.close());
   parisSizeCancelButton?.addEventListener("click", () => parisSizeDialog?.close());
   parisSizeDialog?.addEventListener("close", () => {
-    if (pendingParisSizeSelection) {
-      pendingParisSizeSelection.checkbox.checked = false;
-      pendingParisSizeSelection = null;
+    if (pendingCatalogSizeSelection) {
+      pendingCatalogSizeSelection.checkbox.checked = false;
+      pendingCatalogSizeSelection = null;
     }
     if (parisSizeSelectField) parisSizeSelectField.hidden = true;
     if (parisSizeTextField) parisSizeTextField.hidden = true;
@@ -3393,9 +3423,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
         const selectedUrl = productLink.href;
         const previousProduct = selectedCatalogGarments.get(selectedUrl);
         if (checkbox.checked) {
-          if (item.dataset.catalogStore === "Paris") {
+          if (item.dataset.catalogStore !== "Vestua") {
             checkbox.checked = false;
-            openParisSizeDialog(
+            openCatalogSizeDialog(
               checkbox,
               sizeInput,
               selectedSize => {
@@ -3461,6 +3491,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (image.complete && image.naturalWidth === 0) image.dispatchEvent(new Event("error"));
   };
   catalog.querySelectorAll("[data-catalog-card]").forEach(bindCard);
+  document.querySelectorAll(
+    '[data-try-on-recommendations-outfits] [data-catalog-card]',
+  ).forEach(bindCard);
   updateSelection();
 
   const loadPage = async page => {
@@ -3469,6 +3502,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     activeController = new AbortController();
     const params = new URLSearchParams(window.location.search);
     params.set("search", searchInput.value.trim());
+    params.set("store", storeFilter.value);
     params.set("type", typeFilter.value);
     params.set("size", sizeFilter.value);
     params.set("brand", brandFilter.value);
@@ -3486,7 +3520,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       }
       const data = await readJsonResponse(response, "Catálogo");
       if (requestId !== requestNumber) return;
-      for (const key of ["search", "type", "size", "brand", "min_price", "max_price"]) {
+      for (const key of [
+        "search", "store", "type", "size", "brand", "min_price", "max_price",
+      ]) {
         if (!params.get(key)?.trim()) params.delete(key);
       }
       window.history.replaceState(
@@ -3517,8 +3553,34 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   };
 
+  window.addEventListener("calce:catalog-profile-measurements-loaded", () => {
+    if (!catalogViewActive) return;
+    const measurementForm = catalog.querySelector(
+      "[data-catalog-measurement-form]",
+    );
+    if (!measurementForm) return;
+    const params = new URLSearchParams(window.location.search);
+    ["bust", "waist", "hip"].forEach(name => {
+      const value = measurementForm.querySelector(`[name="${name}"]`)?.value.trim();
+      if (value) params.set(name, value);
+    });
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}?${params.toString()}${window.location.hash}`,
+    );
+    loadPage(0);
+  });
+
   sortSelect.addEventListener("change", () => loadPage(0));
-  [typeFilter, sizeFilter, brandFilter, minPriceFilter, maxPriceFilter].forEach(filter => {
+  [
+    storeFilter,
+    typeFilter,
+    sizeFilter,
+    brandFilter,
+    minPriceFilter,
+    maxPriceFilter,
+  ].forEach(filter => {
     filter.addEventListener("change", () => {
       updateFilterSummary();
       if (!validateCatalogPriceRange()) return;
@@ -3535,9 +3597,30 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   closeFiltersButton?.addEventListener("click", () => filtersDialog?.close());
   applyFiltersButton?.addEventListener("click", () => filtersDialog?.close());
   clearFiltersButton?.addEventListener("click", () => {
-    [typeFilter, sizeFilter, brandFilter, minPriceFilter, maxPriceFilter].forEach(filter => {
+    [
+      storeFilter,
+      typeFilter,
+      sizeFilter,
+      brandFilter,
+      minPriceFilter,
+      maxPriceFilter,
+    ].forEach(filter => {
       filter.value = "";
     });
+    const measurementForm = catalog.querySelector(
+      "[data-catalog-measurement-form]",
+    );
+    ["bust", "waist", "hip"].forEach(name => {
+      const field = measurementForm?.querySelector(`[name="${name}"]`);
+      if (field) field.value = "";
+    });
+    const params = new URLSearchParams(window.location.search);
+    ["bust", "waist", "hip"].forEach(name => params.delete(name));
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}?${params.toString()}${window.location.hash}`,
+    );
     validateCatalogPriceRange();
     updateFilterSummary();
     loadPage(0);
@@ -3581,7 +3664,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     const photoSaved = await tryOnPhotoSavePromise;
     if (!photoSaved) {
       resultCount.textContent =
-        "No se pudo preparar la foto para el Probador. Vuelve a Inicio y selecciónala nuevamente.";
+        "No se pudo preparar la foto para el Probador. Elige otra en la pestaña Probador.";
       updateSelection();
       return;
     }
@@ -3620,9 +3703,27 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const wizard = document.getElementById("style-wizard");
   if (!wizard) return;
 
+  const profileMenu = document.querySelector("[data-profile-menu]");
+  const profileSavedProfilesButton = document.querySelector(
+    "[data-open-saved-calce-profiles]",
+  );
+  const savedCalceProfilesDialog = document.querySelector(
+    "[data-saved-calce-profiles-dialog]",
+  );
+  const savedCalceProfilesCloseButton = document.querySelector(
+    "[data-saved-calce-profiles-close]",
+  );
+  const savedCalceProfilesStatus = document.querySelector(
+    "[data-saved-calce-profiles-status]",
+  );
+  const savedCalceProfilesList = document.querySelector(
+    "[data-saved-calce-profiles-list]",
+  );
   const fileInput = document.getElementById("matices-photo-input");
   const preview = document.getElementById("matices-preview");
   const previewBox = document.getElementById("matices-preview-box");
+  const photoDropZone = wizard.querySelector("[data-photo-drop-zone]");
+  const photoActions = wizard.querySelector("[data-photo-actions]");
   const removePhotoButton = wizard.querySelector("[data-photo-remove]");
   const status = document.getElementById("matices-status");
   const nextButton = document.getElementById("matices-next-step");
@@ -3634,6 +3735,27 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const rememberBox = document.getElementById("matices-remember");
   const rememberRow = document.getElementById("matices-remember-row");
   const rememberStatus = document.getElementById("matices-remember-status");
+  const savedCalcePhotosSelect = wizard.querySelector(
+    "[data-calce-saved-photos-select]",
+  );
+  const savedCalcePhotoTooltip = wizard.querySelector(
+    "[data-calce-saved-photo-tooltip]",
+  );
+  const savedCalcePhotosStatus = wizard.querySelector(
+    "[data-calce-saved-photos-status]",
+  );
+  const calceSaveDialog = wizard.querySelector("[data-calce-save-dialog]");
+  const openCalceSaveDialogButton = wizard.querySelector(
+    "[data-calce-open-save-dialog]",
+  );
+  const calceSaveForm = wizard.querySelector("[data-calce-save-form]");
+  const saveCalcePhotoButton = wizard.querySelector(
+    "[data-calce-save-photo-button]",
+  );
+  const calcePhotoNameInput = wizard.querySelector("[data-calce-photo-name]");
+  const calcePhotoSaveStatus = wizard.querySelector(
+    "[data-calce-photo-save-status]",
+  );
   const paletteSummaryStatus = wizard.querySelector("[data-palette-summary-status]");
   const paletteSummaryColors = wizard.querySelector("[data-palette-summary-colors]");
   const sizeSummaryStatus = wizard.querySelector("[data-size-summary-status]");
@@ -3650,9 +3772,64 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const tryOnLink = document.getElementById("try-on-link");
   const tryOnPagePanel = document.getElementById("try-on-panel");
   const tryOnPanel = document.querySelector("[data-virtual-try-on]");
+  const tryOnSavedCalcePhotosSelect = tryOnPanel?.querySelector(
+    "[data-vton-saved-calce-photos-select]",
+  );
+  const tryOnSavedCalcePhotoTooltip = tryOnPanel?.querySelector(
+    "[data-vton-saved-calce-photo-tooltip]",
+  );
+  const tryOnSavedCalcePhotosStatus = tryOnPanel?.querySelector(
+    "[data-vton-saved-calce-photos-status]",
+  );
+  const tryOnTabList = tryOnPanel?.querySelector('[role="tablist"][aria-label="Secciones del Probador"]');
+  const tryOnTabButtons = Array.from(
+    tryOnTabList?.querySelectorAll('[role="tab"][data-try-on-tab]') || [],
+  );
+  const tryOnTabPanels = Array.from(
+    tryOnPanel?.querySelectorAll("[data-try-on-tab-panel]") || [],
+  );
+  const activateTryOnTab = (name, focus = false) => {
+    const activeTab = tryOnTabButtons.find(tab => tab.dataset.tryOnTab === name);
+    const activePanel = tryOnTabPanels.find(panel => panel.dataset.tryOnTabPanel === name);
+    if (!activeTab || !activePanel) return;
+    tryOnTabButtons.forEach(tab => {
+      const selected = tab === activeTab;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    });
+    tryOnTabPanels.forEach(panel => {
+      panel.hidden = panel !== activePanel;
+    });
+    if (focus) activeTab.focus();
+  };
+  if (tryOnTabList && tryOnTabButtons.length && tryOnTabPanels.length) {
+    tryOnTabButtons.forEach(tab => {
+      tab.addEventListener("click", () => activateTryOnTab(tab.dataset.tryOnTab));
+    });
+    tryOnTabList.addEventListener("keydown", event => {
+      const currentIndex = tryOnTabButtons.indexOf(event.target);
+      if (currentIndex < 0) return;
+      let nextIndex;
+      if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tryOnTabButtons.length;
+      else if (event.key === "ArrowLeft") {
+        nextIndex = (currentIndex - 1 + tryOnTabButtons.length) % tryOnTabButtons.length;
+      } else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = tryOnTabButtons.length - 1;
+      else return;
+      event.preventDefault();
+      activateTryOnTab(tryOnTabButtons[nextIndex].dataset.tryOnTab, true);
+    });
+    activateTryOnTab("store");
+  }
   const tryOnProductSelect = tryOnPanel?.querySelector("[data-vton-product-select]");
   const tryOnProviderSelect = tryOnPanel?.querySelector("[data-vton-provider]");
   const tryOnProviderHelp = tryOnPanel?.querySelector("#vton-provider-help");
+  const tryOnClosetProviderSelect = tryOnPanel?.querySelector(
+    "[data-vton-closet-provider]",
+  );
+  const tryOnClosetProviderHelp = tryOnPanel?.querySelector(
+    "[data-vton-closet-provider-help]",
+  );
   const tryOnGoCartLink = tryOnPanel?.querySelector("[data-vton-open-cart-choice]");
   const tryOnCartChoiceDialog = tryOnPanel?.querySelector(
     "[data-vton-cart-choice-dialog]",
@@ -3685,13 +3862,179 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const tryOnCartTotal = tryOnPanel?.querySelector("[data-vton-cart-total] strong");
   const tryOnGenderField = tryOnPanel?.querySelector("[data-vton-gender-field]");
   const tryOnGenderSelect = tryOnPanel?.querySelector("[data-vton-gender]");
+  const tryOnClosetGenderField = tryOnPanel?.querySelector(
+    "[data-vton-closet-gender-field]",
+  );
+  const tryOnClosetGenderSelect = tryOnPanel?.querySelector(
+    "[data-vton-closet-gender]",
+  );
   const tryOnProductList = tryOnPanel?.querySelector("[data-vton-product-list]");
   const tryOnGarmentTooltip = tryOnPanel?.querySelector("[data-vton-garment-tooltip]");
   const tryOnTooltipImage = tryOnPanel?.querySelector("[data-vton-tooltip-image]");
   const tryOnTooltipTitle = tryOnPanel?.querySelector("[data-vton-tooltip-title]");
   const tryOnPersonPreview = tryOnPanel?.querySelector("[data-vton-person-preview]");
+  const tryOnClosetPersonPreview = tryOnPanel?.querySelector(
+    "[data-vton-closet-person-preview]",
+  );
+  const tryOnClosetPersonEmpty = tryOnPanel?.querySelector(
+    "[data-vton-closet-person-empty]",
+  );
+  const tryOnClosetPersonDropZone = tryOnPanel?.querySelector(
+    "[data-vton-closet-person-drop-zone]",
+  );
+  const tryOnClosetPersonRemoveButton = tryOnPanel?.querySelector(
+    "[data-vton-closet-person-remove]",
+  );
+  const tryOnClosetPersonActions = tryOnPanel?.querySelector(
+    "[data-vton-closet-person-actions]",
+  );
+  const tryOnClosetPersonCamera = tryOnPanel?.querySelector(
+    "[data-vton-closet-person-camera]",
+  );
+  const tryOnClosetPersonGallery = tryOnPanel?.querySelector(
+    "[data-vton-closet-person-gallery]",
+  );
+  const tryOnRemovePhotoButton = tryOnPanel?.querySelector("[data-vton-photo-remove]");
   const tryOnPersonEmpty = tryOnPanel?.querySelector("[data-vton-person-empty]");
+  const tryOnPhotoActions = tryOnPanel?.querySelector("[data-vton-photo-actions]");
+  const tryOnCameraOpenButton = tryOnPanel?.querySelector("[data-vton-camera-open]");
+  const tryOnCameraPanel = tryOnPanel?.querySelector("[data-vton-camera-panel]");
+  const tryOnCameraVideo = tryOnPanel?.querySelector("[data-vton-camera-video]");
+  const tryOnCameraCaptureButton = tryOnPanel?.querySelector("[data-vton-camera-capture]");
+  const tryOnCameraCancelButton = tryOnPanel?.querySelector("[data-vton-camera-cancel]");
+  const tryOnGalleryPhotoInput = tryOnPanel?.querySelector("[data-vton-gallery-photo]");
   const tryOnGenerateButton = tryOnPanel?.querySelector("[data-vton-generate]");
+  const tryOnCustomGarmentCamera = tryOnPanel?.querySelector(
+    "[data-vton-custom-garment-camera]",
+  );
+  const tryOnCustomGarmentGallery = tryOnPanel?.querySelector(
+    "[data-vton-custom-garment-gallery]",
+  );
+  const tryOnCustomGarmentDropZone = tryOnPanel?.querySelector(
+    "[data-vton-custom-garment-drop-zone]",
+  );
+  const tryOnCustomGarmentPreview = tryOnPanel?.querySelector(
+    "[data-vton-custom-garment-preview]",
+  );
+  const tryOnCustomGarmentEmpty = tryOnPanel?.querySelector(
+    "[data-vton-custom-garment-empty]",
+  );
+  const tryOnCustomGarmentActions = tryOnPanel?.querySelector(
+    "[data-vton-custom-garment-actions]",
+  );
+  const tryOnCustomGarmentRemove = tryOnPanel?.querySelector(
+    "[data-vton-custom-garment-remove]",
+  );
+  const tryOnCustomGarmentName = tryOnPanel?.querySelector(
+    "[data-vton-custom-garment-name]",
+  );
+  const tryOnCustomGarmentSaveButton = tryOnPanel?.querySelector(
+    "[data-vton-custom-garment-save]",
+  );
+  const tryOnCustomGarmentCategory = tryOnPanel?.querySelector(
+    "[data-vton-custom-garment-category]",
+  );
+  const tryOnSavedClosetGarmentLists = Array.from(
+    tryOnPanel?.querySelectorAll("[data-vton-saved-garments]") || [],
+  );
+  const tryOnClosetOutfitForm = tryOnPanel?.querySelector(
+    "[data-vton-closet-outfit-form]",
+  );
+  const tryOnClosetOutfitName = tryOnPanel?.querySelector(
+    "[data-vton-closet-outfit-name]",
+  );
+  const tryOnClosetOutfitGarments = tryOnPanel?.querySelector(
+    "[data-vton-closet-outfit-garments]",
+  );
+  const tryOnClosetOutfitGarmentGroups = Array.from(
+    tryOnPanel?.querySelectorAll("[data-vton-closet-outfit-options]") || [],
+  );
+  const tryOnClosetOutfitOccasion = tryOnPanel?.querySelector(
+    "[data-vton-closet-outfit-occasion]",
+  );
+  const tryOnClosetOutfitWeather = tryOnPanel?.querySelector(
+    "[data-vton-closet-outfit-weather]",
+  );
+  const tryOnClosetOutfitFolder = tryOnPanel?.querySelector(
+    "[data-vton-closet-outfit-folder]",
+  );
+  const tryOnClosetOutfitStatus = tryOnPanel?.querySelector(
+    "[data-vton-closet-outfit-status]",
+  );
+  const tryOnClosetOutfitSaveButton = tryOnPanel?.querySelector(
+    "[data-vton-closet-outfit-save]",
+  );
+  const tryOnCustomGenerateButton = tryOnPanel?.querySelector(
+    "[data-vton-custom-generate]",
+  );
+  const tryOnCustomStatus = tryOnPanel?.querySelector("[data-vton-custom-status]");
+  const tryOnCustomResult = tryOnPanel?.querySelector("[data-vton-custom-result]");
+  const tryOnCustomResultImage = tryOnPanel?.querySelector(
+    "[data-vton-custom-result-image]",
+  );
+  const tryOnCustomResultStatus = tryOnPanel?.querySelector(
+    "[data-vton-custom-result-status]",
+  );
+  const tryOnSaveOutfitButton = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit]",
+  );
+  const tryOnOpenSavedOutfitsButtons = Array.from(
+    tryOnPanel?.querySelectorAll("[data-vton-open-saved-outfits]") || [],
+  );
+  const tryOnSavedOutfitCounts = Array.from(
+    tryOnPanel?.querySelectorAll("[data-vton-saved-outfit-count]") || [],
+  );
+  const tryOnSaveOutfitDialog = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-dialog]",
+  );
+  const tryOnSaveOutfitForm = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-form]",
+  );
+  const tryOnSaveOutfitName = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-form] [name=\"name\"]",
+  );
+  const tryOnSaveOutfitOccasion = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-form] [name=\"occasion\"]",
+  );
+  const tryOnSaveOutfitWeather = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-form] [name=\"weather\"]",
+  );
+  const tryOnSaveOutfitFolder = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-folder]",
+  );
+  const tryOnSaveOutfitStatus = tryOnPanel?.querySelector(
+    "[data-vton-save-outfit-status]",
+  );
+  const tryOnCreateFolderDialog = tryOnPanel?.querySelector(
+    "[data-vton-create-folder-dialog]",
+  );
+  const tryOnCreateFolderForm = tryOnPanel?.querySelector(
+    "[data-vton-create-folder-form]",
+  );
+  const tryOnCreateFolderName = tryOnPanel?.querySelector(
+    "[data-vton-create-folder-form] [name=\"folder\"]",
+  );
+  const tryOnCreateFolderStatus = tryOnPanel?.querySelector(
+    "[data-vton-create-folder-status]",
+  );
+  const tryOnCreateFolderButton = tryOnPanel?.querySelector(
+    "[data-vton-create-folder-open]",
+  );
+  const tryOnSavedOutfitsDialog = tryOnPanel?.querySelector(
+    "[data-vton-saved-outfits-dialog]",
+  );
+  const tryOnSavedOutfitsList = tryOnPanel?.querySelector(
+    "[data-vton-saved-outfits-list]",
+  );
+  const tryOnSavedOutfitsEmpty = tryOnPanel?.querySelector(
+    "[data-vton-saved-outfits-empty]",
+  );
+  const tryOnSavedOutfitsStatus = tryOnPanel?.querySelector(
+    "[data-vton-saved-outfits-status]",
+  );
+  const tryOnSavedOutfitFolderFilter = tryOnPanel?.querySelector(
+    "[data-vton-saved-outfit-filter-folder]",
+  );
   const tryOnStatus = tryOnPanel?.querySelector("[data-vton-status]");
   const tryOnResult = tryOnPanel?.querySelector("[data-vton-result]");
   const tryOnResultImage = tryOnPanel?.querySelector("[data-vton-result-image]");
@@ -3701,7 +4044,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   );
   let activeTryOnRecommendations = [];
   let activeTryOnRecommendationPage = 0;
-  const tryOnRecommendationsPerPage = 2;
+  const tryOnRecommendationsPerPage = 1;
   const showTryOnRecommendationPage = page => {
     if (!activeTryOnRecommendations.length) return;
     const pageCount = Math.ceil(
@@ -3734,40 +4077,82 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   tryOnPanel?.querySelector("[data-try-on-recommendations-next]")
     ?.addEventListener("click", () => showTryOnRecommendationPage(activeTryOnRecommendationPage + 1));
 
-  const updateTryOnProviderHelp = () => {
-    if (!tryOnProviderSelect || !tryOnProviderHelp) return;
-    const helpText = {
-      automatic: "Intenta Try on Clothes Pro y, si falla, DataToBiz para una prenda superior.",
-      rapidapi: "Usa Try on Clothes Pro directamente; no activa un proveedor alternativo.",
-      datatobiz: "DataToBiz admite una sola prenda superior.",
-      diffusion: "Try-On Diffusion procesa una prenda por solicitud; no combina prendas.",
-      refiner: "Genera primero con Try on Clothes Pro y luego refina; ambas APIs deben estar activas.",
-      vton4: "Virtual Try On 4 procesa una prenda por solicitud.",
-      clothing_tryon: "Clothing Try-On API procesa una prenda superior, inferior o vestido por solicitud.",
-    };
-    tryOnProviderHelp.textContent = helpText[tryOnProviderSelect.value] || helpText.automatic;
-    if (tryOnGenderField) {
-      tryOnGenderField.hidden = tryOnProviderSelect.value !== "refiner";
-    }
+  const tryOnProviderHelpText = {
+    automatic: "Prueba en orden los proveedores configurados y compatibles con tus prendas.",
+    rapidapi: "Usa Try on Clothes Pro directamente; no activa un proveedor alternativo.",
+    datatobiz: "DataToBiz admite una sola prenda superior.",
+    diffusion: "Try-On Diffusion procesa una prenda por solicitud; no combina prendas.",
+    refiner: "Genera primero con Try on Clothes Pro y luego refina; ambas APIs deben estar activas.",
+    vton4: "Virtual Try On 4 procesa una prenda por solicitud.",
+    clothing_tryon: "Clothing Try-On API procesa una prenda superior, inferior o vestido por solicitud.",
   };
-  tryOnProviderSelect?.addEventListener("change", updateTryOnProviderHelp);
-  updateTryOnProviderHelp();
+  const updateTryOnProviderHelp = (
+    providerSelect,
+    providerHelp,
+    genderField,
+  ) => {
+    if (!providerSelect || !providerHelp) return;
+    providerHelp.textContent = tryOnProviderHelpText[providerSelect.value]
+      || tryOnProviderHelpText.automatic;
+    if (genderField) genderField.hidden = providerSelect.value !== "refiner";
+  };
+  const updateStoreTryOnProviderHelp = () => updateTryOnProviderHelp(
+    tryOnProviderSelect,
+    tryOnProviderHelp,
+    tryOnGenderField,
+  );
+  const updateClosetTryOnProviderHelp = () => updateTryOnProviderHelp(
+    tryOnClosetProviderSelect,
+    tryOnClosetProviderHelp,
+    tryOnClosetGenderField,
+  );
+  tryOnProviderSelect?.addEventListener("change", updateStoreTryOnProviderHelp);
+  tryOnClosetProviderSelect?.addEventListener("change", updateClosetTryOnProviderHelp);
+  updateStoreTryOnProviderHelp();
+  updateClosetTryOnProviderHelp();
   const paletteStorageKey = "matices-wizard-palette";
+  const calcePhotoBucket = "user-profile-photos";
   const rememberedPhotoEnabledKey = "matices-photo-remember-enabled";
   const rememberedPhotoDatabase = "matices-local-data";
   const rememberedPhotoStore = "photos";
   const maxRememberedPhotoSize = 10 * 1024 * 1024;
   const tryOnPhotoSessionKey = "calce-try-on-photo-key";
+  const tuCalcePhotoSessionKey = "calce-tu-calce-photo-key";
   const tryOnPhotoLifetime = 60 * 60 * 1000;
   let currentPalette = [];
+  let savedCalcePhotos = [];
+  let savedCalcePhotosLoadPromise = null;
   let currentStep = 1;
+  const changedWizardSteps = new Set();
   let selectedPhoto = null;
+  let selectedTuCalcePhoto = null;
+  let closetPersonPhotoOverride = null;
+  let closetPersonPhotoOverrideActive = false;
+  let customGarmentFile = null;
+  let customGarmentSavedId = null;
+  let customGarmentPreviewUrl = null;
+  let customGarmentSaveInProgress = false;
+  let savedClosetGarments = [];
+  const savedClosetGarmentImageUrls = new Map();
+  let tryOnPhotoDismissed = false;
+  let tryOnPhotoSelectionMade = false;
   let cameraStream = null;
+  let tryOnCameraStream = null;
   let tryOnPageInitialized = false;
   let tryOnPersonObjectUrl;
+  let tryOnClosetPersonObjectUrl;
   let tryOnProductsController;
   let tryOnRequestController;
   let tryOnCartProducts = [];
+  const getClosetPersonPhoto = () => (
+    closetPersonPhotoOverrideActive
+      ? closetPersonPhotoOverride
+      : selectedTuCalcePhoto
+  );
+  const hasClosetPersonPhoto = () => Boolean(
+    getClosetPersonPhoto()
+    && (closetPersonPhotoOverrideActive || tryOnPhotoSelectionMade)
+  );
   const selectedTryOnCartUrls = new Set();
   let tryOnCartChoicesInitialized = false;
   const tryOnCurrency = new Intl.NumberFormat("es-CL", {
@@ -3777,10 +4162,456 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   });
   const isValidTryOnCartQuantity = product =>
     Number.isSafeInteger(product.quantity) && product.quantity > 0;
+  const updateCustomTryOnButton = () => {
+    if (tryOnCustomGenerateButton) {
+      tryOnCustomGenerateButton.disabled = (
+        !hasClosetPersonPhoto()
+        || !customGarmentFile
+      );
+    }
+    if (tryOnCustomGarmentSaveButton) {
+      tryOnCustomGarmentSaveButton.disabled = (
+        !customGarmentFile
+        || Boolean(customGarmentSavedId)
+        || customGarmentSaveInProgress
+      );
+    }
+    if (tryOnCustomGarmentName) {
+      tryOnCustomGarmentName.disabled = (
+        Boolean(customGarmentSavedId) || customGarmentSaveInProgress
+      );
+    }
+  };
+  const selectedClosetOutfitGarmentIds = () => Array.from(
+    tryOnClosetOutfitGarments?.querySelectorAll(
+      '.closet-outfit-garment-option[aria-pressed="true"]',
+    ) || [],
+    option => option.dataset.garmentId,
+  );
+  const updateClosetOutfitSaveButton = () => {
+    if (tryOnClosetOutfitSaveButton) {
+      tryOnClosetOutfitSaveButton.disabled =
+        selectedClosetOutfitGarmentIds().length === 0;
+    }
+  };
+  const setClosetOutfitGarmentSelection = garmentIds => {
+    const selectedGarmentIds = new Set(garmentIds);
+    tryOnClosetOutfitGarments
+      ?.querySelectorAll(".closet-outfit-garment-option")
+      .forEach(option => {
+        option.setAttribute(
+          "aria-pressed",
+          String(selectedGarmentIds.has(option.dataset.garmentId)),
+        );
+      });
+    updateClosetOutfitSaveButton();
+  };
+  let calcePhotoSaveSucceeded = false;
+  const resetCalcePhotoSaveForm = () => {
+    if (calcePhotoNameInput) calcePhotoNameInput.value = "";
+    if (calcePhotoSaveStatus) calcePhotoSaveStatus.textContent = "";
+    if (saveCalcePhotoButton) saveCalcePhotoButton.disabled = false;
+    calcePhotoSaveSucceeded = false;
+  };
 
   const selectedTryOnProductOptions = () => Array.from(
     tryOnProductSelect?.selectedOptions || [],
   ).filter(option => option.value);
+  const updateTryOnSaveOutfitButton = () => {
+    if (tryOnSaveOutfitButton) {
+      tryOnSaveOutfitButton.disabled = selectedTryOnProductOptions().length === 0;
+    }
+  };
+
+  const savedOutfitsStorageKey = "calce-saved-outfits";
+  const savedOutfitFoldersStorageKey = "calce-saved-outfit-folders";
+  const normalizeSavedOutfitProduct = product => {
+    if (!product || typeof product.product_url !== "string") return null;
+    let productUrl;
+    try {
+      productUrl = new URL(product.product_url);
+    } catch (error) {
+      if (error instanceof TypeError) return null;
+      throw error;
+    }
+    if (!["http:", "https:"].includes(productUrl.protocol)) return null;
+
+    let imageUrl = "";
+    if (typeof product.image_url === "string" && product.image_url) {
+      try {
+        const parsedImageUrl = new URL(product.image_url);
+        if (parsedImageUrl.protocol === "https:") imageUrl = parsedImageUrl.href;
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+      }
+    }
+    return {
+      product_url: productUrl.href,
+      image_url: imageUrl,
+      store: typeof product.store === "string" ? product.store : "",
+      brand: typeof product.brand === "string" ? product.brand : "",
+      title: typeof product.title === "string" ? product.title : "Prenda guardada",
+      size: typeof product.size === "string" ? product.size : "",
+      selected_size: typeof product.selected_size === "string"
+        ? product.selected_size
+        : "",
+      quantity: Number.isSafeInteger(product.quantity) && product.quantity > 0
+        ? product.quantity
+        : 1,
+      price_clp: Number.isFinite(product.price_clp) ? product.price_clp : null,
+      category: typeof product.category === "string" ? product.category : "",
+    };
+  };
+  const normalizeSavedOutfitGarment = garment => {
+    if (
+      !garment
+      || typeof garment.id !== "string"
+      || !garment.id
+      || typeof garment.name !== "string"
+      || !["upper_body", "lower_body", "dresses"].includes(garment.category)
+    ) return null;
+    const name = garment.name.trim().slice(0, 60);
+    if (!name) return null;
+    return { id: garment.id, name, category: garment.category };
+  };
+  const normalizeSavedOutfit = outfit => {
+    if (
+      !outfit
+      || typeof outfit.id !== "string"
+      || typeof outfit.name !== "string"
+      || (!Array.isArray(outfit.products) && !Array.isArray(outfit.garments))
+    ) return null;
+    const products = (Array.isArray(outfit.products) ? outfit.products : [])
+      .map(normalizeSavedOutfitProduct)
+      .filter(Boolean);
+    const garments = (Array.isArray(outfit.garments) ? outfit.garments : [])
+      .map(normalizeSavedOutfitGarment)
+      .filter(Boolean);
+    const validClosetOutfit = Array.isArray(outfit.garments)
+      && outfit.garments.length > 0
+      && garments.length === outfit.garments.length
+      && new Set(garments.map(garment => garment.id)).size === garments.length;
+    const name = outfit.name.trim().slice(0, 60);
+    if (!name || (!products.length && !validClosetOutfit)) return null;
+    const allowedOccasions = new Set(["general", "trabajo", "evento", "casual"]);
+    const allowedWeather = new Set(["general", "frio", "templado", "calido"]);
+    const folder = typeof outfit.folder === "string"
+      ? outfit.folder.trim().slice(0, 40)
+      : "";
+    return {
+      id: outfit.id,
+      name,
+      saved_at: typeof outfit.saved_at === "string" ? outfit.saved_at : "",
+      occasion: allowedOccasions.has(outfit.occasion)
+        ? outfit.occasion
+        : "general",
+      weather: allowedWeather.has(outfit.weather)
+        ? outfit.weather
+        : "general",
+      folder: savedOutfitFolders.includes(folder) ? folder : "",
+      products,
+      garments: validClosetOutfit ? garments : [],
+    };
+  };
+  const reportSavedOutfitError = (message, error) => {
+    if (tryOnSaveOutfitStatus) tryOnSaveOutfitStatus.textContent = message;
+    if (tryOnClosetOutfitStatus) tryOnClosetOutfitStatus.textContent = message;
+    if (tryOnCreateFolderStatus) tryOnCreateFolderStatus.textContent = message;
+    if (tryOnSavedOutfitsStatus) tryOnSavedOutfitsStatus.textContent = message;
+    if (tryOnStatus) tryOnStatus.textContent = message;
+    console.error(message, error);
+  };
+  const normalizeSavedOutfitFolderName = name =>
+    typeof name === "string" ? name.trim().slice(0, 40) : "";
+  const readSavedOutfitFolders = () => {
+    try {
+      const saved = localStorage.getItem(savedOutfitFoldersStorageKey);
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) {
+        throw new TypeError("Las carpetas guardadas no tienen el formato esperado.");
+      }
+      const seen = new Set();
+      return parsed.flatMap(entry => {
+        const name = normalizeSavedOutfitFolderName(entry);
+        const key = name.toLocaleLowerCase("es-CL");
+        if (!name || seen.has(key)) return [];
+        seen.add(key);
+        return [name];
+      });
+    } catch (error) {
+      reportSavedOutfitError(
+        "No se pudieron leer las carpetas guardadas en este navegador.",
+        error,
+      );
+      return [];
+    }
+  };
+  let savedOutfitFolders = readSavedOutfitFolders();
+  const persistSavedOutfitFolders = nextFolders => {
+    try {
+      localStorage.setItem(
+        savedOutfitFoldersStorageKey,
+        JSON.stringify(nextFolders),
+      );
+    } catch (error) {
+      reportSavedOutfitError(
+        "No se pudieron guardar las carpetas. Revisa el espacio disponible en este navegador.",
+        error,
+      );
+      return false;
+    }
+    savedOutfitFolders = nextFolders;
+    return true;
+  };
+  const readSavedOutfits = () => {
+    try {
+      const saved = localStorage.getItem(savedOutfitsStorageKey);
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) {
+        throw new TypeError("Los conjuntos guardados no tienen el formato esperado.");
+      }
+      const outfits = parsed.map(normalizeSavedOutfit).filter(Boolean);
+      if (outfits.length !== parsed.length) {
+        console.warn("Se omitieron conjuntos guardados con datos incompletos.");
+      }
+      return outfits;
+    } catch (error) {
+      reportSavedOutfitError(
+        "No se pudieron leer los conjuntos guardados en este navegador.",
+        error,
+      );
+      return [];
+    }
+  };
+  let savedOutfits = readSavedOutfits();
+  let selectedClosetOutfitFolderValue = "";
+  const updateSavedOutfitFolderOptions = () => {
+    if (tryOnSaveOutfitFolder) {
+      const selectedFolder = tryOnSaveOutfitFolder.value;
+      const options = [new Option("Sin carpeta", "")];
+      savedOutfitFolders.forEach(folder => {
+        options.push(new Option(folder, folder));
+      });
+      tryOnSaveOutfitFolder.replaceChildren(...options);
+      tryOnSaveOutfitFolder.value = savedOutfitFolders.includes(selectedFolder)
+        ? selectedFolder
+        : "";
+    }
+    if (tryOnClosetOutfitFolder) {
+      const selectedFolder = tryOnClosetOutfitFolder.value;
+      const options = [new Option("Sin carpeta", "")];
+      savedOutfitFolders.forEach(folder => {
+        options.push(new Option(folder, folder));
+      });
+      const createFolderOption = new Option("+ Crear carpeta", "");
+      createFolderOption.dataset.action = "create-folder";
+      options.push(createFolderOption);
+      tryOnClosetOutfitFolder.replaceChildren(...options);
+      tryOnClosetOutfitFolder.value = savedOutfitFolders.includes(selectedFolder)
+        ? selectedFolder
+        : "";
+      selectedClosetOutfitFolderValue = tryOnClosetOutfitFolder.value;
+    }
+    if (tryOnSavedOutfitFolderFilter) {
+      const selectedFolder = tryOnSavedOutfitFolderFilter.value;
+      const options = [
+        new Option("Todas las carpetas", "todos"),
+        ...savedOutfitFolders.map(folder => new Option(folder, folder)),
+      ];
+      tryOnSavedOutfitFolderFilter.replaceChildren(...options);
+      tryOnSavedOutfitFolderFilter.value = (
+        selectedFolder === "todos"
+        || savedOutfitFolders.includes(selectedFolder)
+      ) ? selectedFolder : "todos";
+    }
+  };
+  const updateSavedOutfitCount = () => {
+    tryOnSavedOutfitCounts.forEach(count => {
+      count.textContent = String(savedOutfits.length);
+    });
+  };
+  const persistSavedOutfits = nextOutfits => {
+    try {
+      localStorage.setItem(savedOutfitsStorageKey, JSON.stringify(nextOutfits));
+    } catch (error) {
+      reportSavedOutfitError(
+        "No se pudieron guardar los conjuntos. Revisa el espacio disponible en este navegador.",
+        error,
+      );
+      return false;
+    }
+    savedOutfits = nextOutfits;
+    updateSavedOutfitCount();
+    return true;
+  };
+  const renderSavedOutfits = () => {
+    if (!tryOnSavedOutfitsList) return;
+    updateSavedOutfitFolderOptions();
+    tryOnSavedOutfitsList.replaceChildren();
+    const folderFilter = tryOnSavedOutfitFolderFilter?.value ?? "todos";
+    const occasionLabels = {
+      general: "Uso general",
+      trabajo: "Trabajo",
+      evento: "Eventos",
+      casual: "Salida casual",
+    };
+    const weatherLabels = {
+      general: "Todos los climas",
+      frio: "Días fríos",
+      templado: "Clima templado",
+      calido: "Clima cálido",
+    };
+    const garmentCategoryLabels = {
+      upper_body: "Prenda Superior",
+      lower_body: "Prenda Inferior",
+      dresses: "Prenda Completa",
+    };
+    const filteredOutfits = savedOutfits.filter(outfit =>
+      folderFilter === "todos" || outfit.folder === folderFilter,
+    );
+    filteredOutfits.forEach(outfit => {
+      const card = document.createElement("article");
+      card.className = "saved-outfit-card";
+      const title = document.createElement("h3");
+      title.textContent = outfit.name;
+      const tags = document.createElement("div");
+      tags.className = "saved-outfit-tags";
+      [
+        outfit.garments.length ? "Mis Prendas" : "",
+        occasionLabels[outfit.occasion],
+        weatherLabels[outfit.weather],
+        outfit.folder,
+      ]
+        .filter(Boolean)
+        .forEach(label => {
+          const tag = document.createElement("span");
+          tag.className = "saved-outfit-tag";
+          tag.textContent = label;
+          tags.append(tag);
+        });
+      const savedAt = document.createElement("p");
+      const savedDate = new Date(outfit.saved_at);
+      const pieceCount = outfit.products.length || outfit.garments.length;
+      savedAt.textContent = Number.isNaN(savedDate.getTime())
+        ? `${pieceCount} ${pieceCount === 1 ? "prenda" : "prendas"}`
+        : `Guardado el ${savedDate.toLocaleDateString("es-CL")} · ${pieceCount} ${pieceCount === 1 ? "prenda" : "prendas"}`;
+      const products = document.createElement("ul");
+      const savedPieces = outfit.garments.length
+        ? outfit.garments.map(garment => ({
+          label: garmentCategoryLabels[garment.category],
+          name: garment.name,
+        }))
+        : outfit.products.map(product => ({
+          label: [product.store, product.brand].filter(Boolean).join(" · "),
+          name: product.title,
+        }));
+      savedPieces.forEach(piece => {
+        const productItem = document.createElement("li");
+        productItem.textContent = [piece.label, piece.name]
+          .filter(Boolean)
+          .join(": ");
+        products.append(productItem);
+      });
+      const actions = document.createElement("div");
+      actions.className = "saved-outfit-card-actions";
+      const loadButton = document.createElement("button");
+      loadButton.className = "matices-button matices-button-primary";
+      loadButton.type = "button";
+      loadButton.textContent = "Cargar conjunto";
+      loadButton.addEventListener("click", async () => {
+        loadButton.disabled = true;
+        try {
+          if (outfit.garments.length) {
+            const missingGarment = outfit.garments.some(
+              garment => !savedClosetGarments.some(item => item.id === garment.id),
+            );
+            if (missingGarment) {
+              throw new Error("Falta una prenda guardada de este conjunto.");
+            }
+            const selectedGarmentIds = new Set(
+              outfit.garments.map(garment => garment.id),
+            );
+            setClosetOutfitGarmentSelection(selectedGarmentIds);
+            activateTryOnTab("closet");
+            tryOnSavedOutfitsDialog?.close();
+            if (tryOnClosetOutfitStatus) {
+              tryOnClosetOutfitStatus.textContent =
+                `Se cargó el conjunto «${outfit.name}» para editarlo.`;
+            }
+            return;
+          }
+          sessionStorage.setItem(
+            catalogSelectionStorageKey,
+            JSON.stringify(outfit.products),
+          );
+          await loadInitialTryOnProducts();
+          const selectedUrls = new Set(
+            outfit.products.map(product => product.product_url),
+          );
+          const availableUrls = new Set(
+            Array.from(tryOnProductSelect?.options || [], option => option.value),
+          );
+          const loadedUrls = Array.from(selectedUrls)
+            .filter(productUrl => availableUrls.has(productUrl));
+          if (!loadedUrls.length) {
+            throw new Error("No se pudieron recuperar las prendas de este conjunto.");
+          }
+          const loadedSelection = new Set(loadedUrls);
+          Array.from(tryOnProductSelect.options).forEach(option => {
+            option.selected = loadedSelection.has(option.value);
+          });
+          tryOnProductList?.querySelectorAll("[data-vton-product-option]")
+            .forEach(button => {
+              button.setAttribute(
+                "aria-pressed",
+                String(loadedSelection.has(button.dataset.productUrl)),
+              );
+            });
+          tryOnProductSelect.dispatchEvent(new Event("change", { bubbles: true }));
+          selectedTryOnCartUrls.clear();
+          loadedUrls.forEach(productUrl => selectedTryOnCartUrls.add(productUrl));
+          tryOnCartChoicesInitialized = true;
+          updateTryOnCartChoiceConfirmation();
+          if (tryOnCartChoiceDialog?.open) renderTryOnCartChoices();
+          tryOnSavedOutfitsDialog?.close();
+          if (tryOnStatus) {
+            tryOnStatus.textContent = `Se cargó el conjunto «${outfit.name}».`;
+          }
+        } catch (error) {
+          reportSavedOutfitError(
+            "No se pudo cargar el conjunto. Inténtalo nuevamente.",
+            error,
+          );
+        } finally {
+          loadButton.disabled = false;
+        }
+      });
+      const deleteButton = document.createElement("button");
+      deleteButton.className = "matices-button saved-outfit-delete";
+      deleteButton.type = "button";
+      deleteButton.textContent = "Eliminar";
+      deleteButton.addEventListener("click", () => {
+        const nextOutfits = savedOutfits.filter(item => item.id !== outfit.id);
+        if (!persistSavedOutfits(nextOutfits)) return;
+        renderSavedOutfits();
+        if (tryOnSavedOutfitsStatus) {
+          tryOnSavedOutfitsStatus.textContent = `Se eliminó «${outfit.name}».`;
+        }
+      });
+      actions.append(loadButton, deleteButton);
+      card.append(title, tags, savedAt, products, actions);
+      tryOnSavedOutfitsList.append(card);
+    });
+    if (tryOnSavedOutfitsEmpty) {
+      tryOnSavedOutfitsEmpty.hidden = filteredOutfits.length > 0;
+      tryOnSavedOutfitsEmpty.textContent = savedOutfits.length === 0
+        ? "Aún no has guardado conjuntos. Guárdalos desde Tienda o créalos con tus prendas."
+        : "No hay conjuntos que coincidan con los filtros seleccionados.";
+    }
+  };
+  updateSavedOutfitCount();
 
   const updateTryOnCartTotal = () => {
     if (!tryOnCartTotal) return;
@@ -4036,22 +4867,60 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
 
   const syncTryOnPhoto = () => {
     if (tryOnPersonObjectUrl) URL.revokeObjectURL(tryOnPersonObjectUrl);
+    if (tryOnClosetPersonObjectUrl) URL.revokeObjectURL(tryOnClosetPersonObjectUrl);
     tryOnPersonObjectUrl = null;
-    if (!selectedPhoto) {
+    tryOnClosetPersonObjectUrl = null;
+    const photoForTryOn = selectedPhoto
+      && !tryOnPhotoDismissed
+      && tryOnPhotoSelectionMade
+      ? selectedPhoto
+      : null;
+    if (photoForTryOn) {
+      tryOnPersonObjectUrl = URL.createObjectURL(photoForTryOn);
+      tryOnPersonPreview.src = tryOnPersonObjectUrl;
+      tryOnPersonPreview.hidden = false;
+      tryOnPersonEmpty.hidden = true;
+      if (tryOnPhotoActions) tryOnPhotoActions.hidden = true;
+      if (tryOnRemovePhotoButton) tryOnRemovePhotoButton.hidden = false;
+      if (tryOnGenerateButton) {
+        tryOnGenerateButton.disabled = selectedTryOnProductOptions().length === 0;
+      }
+    } else {
       tryOnPersonPreview.hidden = true;
       tryOnPersonPreview.removeAttribute("src");
       tryOnPersonEmpty.hidden = false;
+      if (tryOnPhotoActions) tryOnPhotoActions.hidden = false;
+      if (tryOnRemovePhotoButton) tryOnRemovePhotoButton.hidden = true;
       if (tryOnGenerateButton) tryOnGenerateButton.disabled = true;
-      return;
     }
-
-    tryOnPersonObjectUrl = URL.createObjectURL(selectedPhoto);
-    tryOnPersonPreview.src = tryOnPersonObjectUrl;
-    tryOnPersonPreview.hidden = false;
-    tryOnPersonEmpty.hidden = true;
-    if (tryOnGenerateButton) {
-      tryOnGenerateButton.disabled = selectedTryOnProductOptions().length === 0;
+    const closetPersonPhoto = getClosetPersonPhoto();
+    const closetPhotoForTryOn = closetPersonPhoto
+      && (closetPersonPhotoOverrideActive || tryOnPhotoSelectionMade)
+      ? closetPersonPhoto
+      : null;
+    if (closetPhotoForTryOn) {
+      tryOnClosetPersonObjectUrl = URL.createObjectURL(closetPhotoForTryOn);
+      if (tryOnClosetPersonPreview) {
+        tryOnClosetPersonPreview.src = tryOnClosetPersonObjectUrl;
+        tryOnClosetPersonPreview.hidden = false;
+      }
+      if (tryOnClosetPersonEmpty) tryOnClosetPersonEmpty.hidden = true;
+      if (tryOnClosetPersonActions) tryOnClosetPersonActions.hidden = true;
+      if (tryOnClosetPersonRemoveButton) {
+        tryOnClosetPersonRemoveButton.hidden = false;
+      }
+    } else {
+      if (tryOnClosetPersonPreview) {
+        tryOnClosetPersonPreview.hidden = true;
+        tryOnClosetPersonPreview.removeAttribute("src");
+      }
+      if (tryOnClosetPersonEmpty) tryOnClosetPersonEmpty.hidden = false;
+      if (tryOnClosetPersonActions) tryOnClosetPersonActions.hidden = false;
+      if (tryOnClosetPersonRemoveButton) {
+        tryOnClosetPersonRemoveButton.hidden = true;
+      }
     }
+    updateCustomTryOnButton();
   };
 
   const hideTryOnGarmentTooltip = (
@@ -4106,10 +4975,38 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (
       tryOnGarmentTooltip &&
       !tryOnGarmentTooltip.hidden &&
-      !target?.closest(".try-on-product-row")
+      !target?.closest(
+        ".try-on-product-row, [data-try-on-recommendations-outfits] .catalog-product-link",
+      )
     ) {
       hideTryOnGarmentTooltip();
     }
+  });
+
+  tryOnRecommendationCards.forEach(card => {
+    card.querySelectorAll(".catalog-product-link").forEach(imageLink => {
+      const image = imageLink.querySelector(".catalog-image");
+      const productCard = imageLink.closest(".catalog-item");
+      const title = productCard?.querySelector(".catalog-item-info h3")
+        ?.textContent.trim();
+      if (!image || !title) return;
+
+      imageLink.dataset.imageUrl = image.currentSrc || image.src;
+      imageLink.dataset.title = title;
+      imageLink.setAttribute("aria-describedby", "vton-garment-tooltip");
+      imageLink.addEventListener("pointerenter", event => {
+        showTryOnGarmentTooltip(imageLink, event.clientX, event.clientY);
+      });
+      imageLink.addEventListener("pointermove", event => {
+        showTryOnGarmentTooltip(imageLink, event.clientX, event.clientY);
+      });
+      imageLink.addEventListener("pointerleave", hideTryOnGarmentTooltip);
+      imageLink.addEventListener("focus", () => {
+        const bounds = imageLink.getBoundingClientRect();
+        showTryOnGarmentTooltip(imageLink, bounds.right, bounds.top);
+      });
+      imageLink.addEventListener("blur", hideTryOnGarmentTooltip);
+    });
   });
 
   const renderTryOnProductOptions = (catalogProducts, emptyMessage) => {
@@ -4311,19 +5208,19 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   };
 
   const loadInitialTryOnProducts = async () => {
+    tryOnProductsController?.abort();
     const savedProducts = readSelectedCatalogGarments();
     const productsNeedingMetadata = savedProducts.filter(
       product => !product.category || !Number.isFinite(product.price_clp),
     );
     if (!productsNeedingMetadata.length) {
       renderTryOnProductOptions(
-        [],
+        savedProducts,
         "Selecciona una prenda desde Catálogo",
       );
       return;
     }
 
-    tryOnProductsController?.abort();
     tryOnProductsController = new AbortController();
     const params = new URLSearchParams();
     productsNeedingMetadata.slice(0, 24).forEach(product => {
@@ -4352,6 +5249,211 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   };
 
+  tryOnSaveOutfitButton?.addEventListener("click", () => {
+    if (!selectedTryOnProductOptions().length) {
+      if (tryOnStatus) tryOnStatus.textContent = "Selecciona al menos una prenda para guardar un conjunto.";
+      return;
+    }
+    if (tryOnSaveOutfitStatus) tryOnSaveOutfitStatus.textContent = "";
+    if (tryOnSaveOutfitName) tryOnSaveOutfitName.value = "";
+    if (tryOnSaveOutfitOccasion) tryOnSaveOutfitOccasion.value = "general";
+    if (tryOnSaveOutfitWeather) tryOnSaveOutfitWeather.value = "general";
+    updateSavedOutfitFolderOptions();
+    tryOnSaveOutfitDialog?.showModal();
+    tryOnSaveOutfitName?.focus();
+  });
+  tryOnSaveOutfitForm?.addEventListener("submit", event => {
+    event.preventDefault();
+    const name = tryOnSaveOutfitName?.value.trim() || "";
+    if (!name) {
+      if (tryOnSaveOutfitStatus) {
+        tryOnSaveOutfitStatus.textContent = "Escribe un nombre para el conjunto.";
+      }
+      tryOnSaveOutfitName?.focus();
+      return;
+    }
+    const selectedUrls = new Set(
+      selectedTryOnProductOptions().map(option => option.value),
+    );
+    const selectedProducts = tryOnCartProducts
+      .filter(product => selectedUrls.has(product.product_url))
+      .map(normalizeSavedOutfitProduct)
+      .filter(Boolean);
+    if (!selectedProducts.length || selectedProducts.length !== selectedUrls.size) {
+      reportSavedOutfitError(
+        "No se pudieron identificar todas las prendas seleccionadas. Recarga el Probador e inténtalo nuevamente.",
+        new Error("La selección del Probador no coincide con sus productos cargados."),
+      );
+      return;
+    }
+    const outfit = normalizeSavedOutfit({
+      id: window.crypto?.randomUUID?.()
+        || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      name,
+      saved_at: new Date().toISOString(),
+      occasion: tryOnSaveOutfitOccasion?.value || "general",
+      weather: tryOnSaveOutfitWeather?.value || "general",
+      folder: tryOnSaveOutfitFolder?.value || "",
+      products: selectedProducts,
+    });
+    if (!outfit) {
+      reportSavedOutfitError(
+        "No se pudo preparar el conjunto seleccionado.",
+        new Error("El conjunto no contiene prendas válidas."),
+      );
+      return;
+    }
+    if (!persistSavedOutfits([outfit, ...savedOutfits])) return;
+    renderSavedOutfits();
+    tryOnSaveOutfitDialog?.close();
+    tryOnSaveOutfitForm.reset();
+    if (tryOnStatus) tryOnStatus.textContent = `Se guardó el conjunto «${outfit.name}».`;
+  });
+  tryOnClosetOutfitForm?.addEventListener("submit", event => {
+    event.preventDefault();
+    const name = tryOnClosetOutfitName?.value.trim() || "";
+    if (!name) {
+      if (tryOnClosetOutfitStatus) {
+        tryOnClosetOutfitStatus.textContent = "Escribe un nombre para el conjunto.";
+      }
+      tryOnClosetOutfitName?.focus();
+      return;
+    }
+    const selectedGarmentIds = selectedClosetOutfitGarmentIds();
+    const selectedGarments = selectedGarmentIds
+      .map(id => savedClosetGarments.find(garment => garment.id === id))
+      .filter(Boolean);
+    if (!selectedGarments.length || selectedGarments.length !== selectedGarmentIds.length) {
+      if (tryOnClosetOutfitStatus) {
+        tryOnClosetOutfitStatus.textContent =
+          "Selecciona una o más prendas guardadas para el conjunto.";
+      }
+      return;
+    }
+    const outfit = normalizeSavedOutfit({
+      id: window.crypto?.randomUUID?.()
+        || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      name,
+      saved_at: new Date().toISOString(),
+      occasion: tryOnClosetOutfitOccasion?.value || "general",
+      weather: tryOnClosetOutfitWeather?.value || "general",
+      folder: tryOnClosetOutfitFolder?.value || "",
+      products: [],
+      garments: selectedGarments.map(garment => ({
+        id: garment.id,
+        name: garment.name,
+        category: garment.category,
+      })),
+    });
+    if (!outfit) {
+      reportSavedOutfitError(
+        "No se pudo preparar el conjunto de Mis Prendas.",
+        new Error("El conjunto necesita al menos una prenda guardada."),
+      );
+      return;
+    }
+    if (!persistSavedOutfits([outfit, ...savedOutfits])) return;
+    tryOnClosetOutfitForm.reset();
+    setClosetOutfitGarmentSelection([]);
+    updateSavedOutfitFolderOptions();
+    renderSavedOutfits();
+    if (tryOnClosetOutfitStatus) {
+      tryOnClosetOutfitStatus.textContent = `Se guardó el conjunto «${outfit.name}».`;
+    }
+  });
+  tryOnPanel?.querySelector("[data-vton-save-outfit-close]")
+    ?.addEventListener("click", () => tryOnSaveOutfitDialog?.close());
+  tryOnPanel?.querySelector("[data-vton-save-outfit-cancel]")
+    ?.addEventListener("click", () => tryOnSaveOutfitDialog?.close());
+  tryOnSaveOutfitDialog?.addEventListener("click", event => {
+    if (event.target === tryOnSaveOutfitDialog) tryOnSaveOutfitDialog.close();
+  });
+  tryOnClosetOutfitFolder?.addEventListener("change", () => {
+    const selectedOption = tryOnClosetOutfitFolder.selectedOptions[0];
+    if (selectedOption?.dataset.action === "create-folder") {
+      tryOnClosetOutfitFolder.value = selectedClosetOutfitFolderValue;
+      tryOnCreateFolderButton?.click();
+      return;
+    }
+    selectedClosetOutfitFolderValue = tryOnClosetOutfitFolder.value;
+  });
+  tryOnCreateFolderButton?.addEventListener("click", () => {
+    if (tryOnCreateFolderStatus) tryOnCreateFolderStatus.textContent = "";
+    if (tryOnCreateFolderName) tryOnCreateFolderName.value = "";
+    tryOnCreateFolderDialog?.showModal();
+    tryOnCreateFolderName?.focus();
+  });
+  tryOnCreateFolderForm?.addEventListener("submit", event => {
+    event.preventDefault();
+    const folder = normalizeSavedOutfitFolderName(tryOnCreateFolderName?.value);
+    if (!folder) {
+      if (tryOnCreateFolderStatus) {
+        tryOnCreateFolderStatus.textContent = "Escribe un nombre para la carpeta.";
+      }
+      tryOnCreateFolderName?.focus();
+      return;
+    }
+    const duplicate = savedOutfitFolders.some(
+      name => name.toLocaleLowerCase("es-CL") === folder.toLocaleLowerCase("es-CL"),
+    );
+    if (duplicate) {
+      if (tryOnCreateFolderStatus) {
+        tryOnCreateFolderStatus.textContent = "Ya existe una carpeta con ese nombre.";
+      }
+      tryOnCreateFolderName?.focus();
+      return;
+    }
+    if (!persistSavedOutfitFolders([...savedOutfitFolders, folder])) return;
+    updateSavedOutfitFolderOptions();
+    if (tryOnSaveOutfitFolder) tryOnSaveOutfitFolder.value = folder;
+    if (tryOnClosetOutfitFolder) {
+      tryOnClosetOutfitFolder.value = folder;
+      selectedClosetOutfitFolderValue = folder;
+    }
+    tryOnCreateFolderForm.reset();
+    tryOnCreateFolderDialog?.close();
+    renderSavedOutfits();
+    if (tryOnSavedOutfitsStatus) {
+      tryOnSavedOutfitsStatus.textContent = `Se creó la carpeta «${folder}».`;
+    }
+  });
+  tryOnPanel?.querySelector("[data-vton-create-folder-close]")
+    ?.addEventListener("click", () => tryOnCreateFolderDialog?.close());
+  tryOnPanel?.querySelector("[data-vton-create-folder-cancel]")
+    ?.addEventListener("click", () => tryOnCreateFolderDialog?.close());
+  tryOnCreateFolderDialog?.addEventListener("click", event => {
+    if (event.target === tryOnCreateFolderDialog) tryOnCreateFolderDialog.close();
+  });
+  tryOnOpenSavedOutfitsButtons.forEach(button => {
+    button.addEventListener("click", () => {
+      renderSavedOutfits();
+      if (tryOnSavedOutfitsStatus) tryOnSavedOutfitsStatus.textContent = "";
+      tryOnSavedOutfitsDialog?.showModal();
+    });
+  });
+  tryOnSavedOutfitFolderFilter?.addEventListener("change", renderSavedOutfits);
+  tryOnPanel?.querySelector("[data-vton-saved-outfits-close]")
+    ?.addEventListener("click", () => tryOnSavedOutfitsDialog?.close());
+  tryOnSavedOutfitsDialog?.addEventListener("click", event => {
+    if (event.target === tryOnSavedOutfitsDialog) tryOnSavedOutfitsDialog.close();
+  });
+  updateTryOnSaveOutfitButton();
+
+  window.addEventListener("calce:catalog-selection-updated", () => {
+    void loadInitialTryOnProducts();
+  });
+
+  window.addEventListener("calce:catalog-selection-cleared", () => {
+    selectedTryOnCartUrls.clear();
+    tryOnCartChoicesInitialized = true;
+    tryOnCartProducts = [];
+    tryOnCartChoiceDialog?.close();
+    tryOnPaymentChoiceDialog?.close();
+    updateTryOnCartLink();
+    updateTryOnCartTotal();
+    void loadInitialTryOnProducts();
+  });
+
   tryOnLink?.addEventListener("click", async event => {
     event.preventDefault();
     await tryOnPhotoSavePromise;
@@ -4361,39 +5463,23 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   tryOnProductSelect?.addEventListener("change", () => {
     if (tryOnGenerateButton) {
       tryOnGenerateButton.disabled = (
-        !selectedPhoto || selectedTryOnProductOptions().length === 0
+        !selectedPhoto
+        || tryOnPhotoDismissed
+        || !tryOnPhotoSelectionMade
+        || selectedTryOnProductOptions().length === 0
       );
     }
+    updateTryOnSaveOutfitButton();
     tryOnResult.hidden = true;
   });
 
   const initializeTryOnPage = () => {
     if (!tryOnPagePanel || tryOnPagePanel.hidden || tryOnPageInitialized) return;
     tryOnPageInitialized = true;
-    void Promise.resolve().then(async () => {
-      try {
-        const savedPhoto = await loadTryOnPhotoForSession();
-        if (savedPhoto) {
-          if (
-            savedPhoto.blob instanceof Blob
-            && Number.isFinite(savedPhoto.expiresAt)
-            && savedPhoto.expiresAt > Date.now()
-          ) {
-            selectedPhoto = savedPhoto.blob;
-          } else {
-            await removeTryOnPhotoForSession();
-            tryOnStatus.textContent =
-              "La foto de Inicio venció o no se pudo leer. Selecciona una foto nueva.";
-          }
-        }
-      } catch (error) {
-        tryOnStatus.textContent =
-          "No se pudo recuperar la foto para el Probador. Vuelve a Inicio y selecciónala nuevamente.";
-        console.error("No se pudo recuperar la foto de la sesión.", error);
-      }
-      syncTryOnPhoto();
-      void loadInitialTryOnProducts();
-    });
+    tryOnPhotoSelectionMade = false;
+    selectedTuCalcePhoto = null;
+    syncTryOnPhoto();
+    void loadInitialTryOnProducts();
   };
   window.addEventListener("calce:protected-page-visible", event => {
     if (event.detail?.view === "try-on") initializeTryOnPage();
@@ -4448,6 +5534,693 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   };
 
+  const closetGarmentsDatabaseName = "calce-my-garments";
+  const closetGarmentsStoreName = "garments";
+  const openClosetGarmentsDatabase = () => new Promise((resolve, reject) => {
+    if (!window.indexedDB) {
+      reject(new Error("Este navegador no permite guardar prendas."));
+      return;
+    }
+    const request = window.indexedDB.open(closetGarmentsDatabaseName, 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(closetGarmentsStoreName)) {
+        database.createObjectStore(closetGarmentsStoreName, { keyPath: "id" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(
+      request.error || new Error("No se pudo abrir el guardarropa."),
+    );
+    request.onblocked = () => reject(
+      new Error("Cierra otras pestañas de Calce para actualizar el guardarropa."),
+    );
+  });
+  const normalizeClosetGarment = garment => {
+    if (
+      !garment
+      || typeof garment.id !== "string"
+      || !garment.id
+      || typeof garment.name !== "string"
+      || !["upper_body", "lower_body", "dresses"].includes(garment.category)
+      || !(garment.image instanceof Blob)
+    ) return null;
+    const name = garment.name.trim().slice(0, 60);
+    if (!name) return null;
+    return {
+      id: garment.id,
+      name,
+      category: garment.category,
+      image: garment.image,
+      saved_at: typeof garment.saved_at === "string" ? garment.saved_at : "",
+    };
+  };
+  const readClosetGarments = async () => {
+    const database = await openClosetGarmentsDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(closetGarmentsStoreName, "readonly");
+      const request = transaction.objectStore(closetGarmentsStoreName).getAll();
+      request.onsuccess = () => {
+        database.close();
+        const records = Array.isArray(request.result) ? request.result : [];
+        const garments = records.map(normalizeClosetGarment).filter(Boolean);
+        if (garments.length !== records.length) {
+          console.warn("Se omitieron prendas guardadas con datos incompletos.");
+        }
+        resolve(garments);
+      };
+      request.onerror = () => {
+        database.close();
+        reject(request.error || new Error("No se pudieron leer las prendas guardadas."));
+      };
+      transaction.onabort = () => {
+        database.close();
+        reject(transaction.error || new Error("No se pudieron leer las prendas guardadas."));
+      };
+    });
+  };
+  const writeClosetGarment = async garment => {
+    const database = await openClosetGarmentsDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(closetGarmentsStoreName, "readwrite");
+      transaction.objectStore(closetGarmentsStoreName).put(garment);
+      transaction.oncomplete = () => {
+        database.close();
+        resolve();
+      };
+      transaction.onerror = () => {
+        database.close();
+        reject(transaction.error || new Error("No se pudo guardar la prenda."));
+      };
+      transaction.onabort = () => {
+        database.close();
+        reject(transaction.error || new Error("No se pudo guardar la prenda."));
+      };
+    });
+  };
+  const deleteClosetGarment = async id => {
+    const database = await openClosetGarmentsDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(closetGarmentsStoreName, "readwrite");
+      transaction.objectStore(closetGarmentsStoreName).delete(id);
+      transaction.oncomplete = () => {
+        database.close();
+        resolve();
+      };
+      transaction.onerror = () => {
+        database.close();
+        reject(transaction.error || new Error("No se pudo eliminar la prenda."));
+      };
+      transaction.onabort = () => {
+        database.close();
+        reject(transaction.error || new Error("No se pudo eliminar la prenda."));
+      };
+    });
+  };
+  const useSavedClosetGarment = garment => {
+    const file = new File(
+      [garment.image],
+      `${garment.name}.jpg`,
+      { type: garment.image.type || "image/jpeg" },
+    );
+    if (tryOnCustomGarmentCategory) {
+      tryOnCustomGarmentCategory.value = garment.category;
+    }
+    if (tryOnCustomResult) tryOnCustomResult.hidden = true;
+    setCustomGarmentPreview(file, garment.id, garment.name);
+    if (tryOnCustomStatus) {
+      tryOnCustomStatus.textContent =
+        `«${garment.name}» está lista para probarse con tu foto personal.`;
+    }
+  };
+  const renderSavedClosetGarments = async () => {
+    savedClosetGarments = await readClosetGarments();
+    savedClosetGarmentImageUrls.forEach(url => URL.revokeObjectURL(url));
+    savedClosetGarmentImageUrls.clear();
+    const categories = [
+      {
+        value: "upper_body",
+        empty: "Sin prendas superiores guardadas.",
+      },
+      {
+        value: "lower_body",
+        empty: "Sin prendas inferiores guardadas.",
+      },
+      {
+        value: "dresses",
+        empty: "Sin prendas completas guardadas.",
+      },
+    ];
+    categories.forEach(category => {
+      const list = tryOnSavedClosetGarmentLists.find(
+        element => element.dataset.vtonSavedGarments === category.value,
+      );
+      if (!list) return;
+      list.replaceChildren();
+      const garments = savedClosetGarments.filter(
+        garment => garment.category === category.value,
+      );
+      if (!garments.length) {
+        const empty = document.createElement("p");
+        empty.textContent = category.empty;
+        list.append(empty);
+        return;
+      }
+      garments.forEach(garment => {
+        const card = document.createElement("article");
+        card.className = "closet-garment-card";
+        const imageUrl = URL.createObjectURL(garment.image);
+        savedClosetGarmentImageUrls.set(garment.id, imageUrl);
+        const name = document.createElement("h4");
+        name.className = "closet-garment-name-tooltip-trigger";
+        name.tabIndex = 0;
+        const nameText = document.createElement("span");
+        nameText.textContent = garment.name;
+        const tooltipId = `closet-garment-image-tooltip-${garment.id}`;
+        name.setAttribute("aria-describedby", tooltipId);
+        const tooltip = document.createElement("span");
+        tooltip.className = "closet-garment-image-tooltip";
+        tooltip.id = tooltipId;
+        tooltip.setAttribute("role", "tooltip");
+        const image = document.createElement("img");
+        image.src = imageUrl;
+        image.alt = "";
+        const tooltipName = document.createElement("span");
+        tooltipName.textContent = garment.name;
+        tooltip.append(image, tooltipName);
+        name.append(nameText, tooltip);
+        const useButton = document.createElement("button");
+        useButton.className =
+          "matices-button closet-garment-action closet-garment-try-on";
+        useButton.type = "button";
+        useButton.textContent = "↻";
+        useButton.title = `Probar ${garment.name}`;
+        useButton.setAttribute("aria-label", `Probar ${garment.name}`);
+        useButton.addEventListener("click", () => useSavedClosetGarment(garment));
+        const actions = document.createElement("div");
+        actions.className = "closet-garment-card-actions";
+        const deleteButton = document.createElement("button");
+        deleteButton.className =
+          "matices-button closet-garment-action closet-garment-delete";
+        deleteButton.type = "button";
+        deleteButton.textContent = "-";
+        deleteButton.title = `Eliminar ${garment.name}`;
+        deleteButton.setAttribute(
+          "aria-label",
+          `Eliminar ${garment.name} de Mis prendas guardadas`,
+        );
+        deleteButton.addEventListener("click", async () => {
+          const dependentOutfits = savedOutfits.filter(outfit =>
+            outfit.garments.some(item => item.id === garment.id),
+          );
+          if (
+            dependentOutfits.length
+            && !window.confirm(
+              `«${garment.name}» forma parte de ${dependentOutfits.length} `
+              + `${dependentOutfits.length === 1 ? "conjunto guardado" : "conjuntos guardados"}. `
+              + "Al eliminarla, también se eliminarán esos conjuntos. ¿Continuar?",
+            )
+          ) return;
+
+          deleteButton.disabled = true;
+          const previousOutfits = savedOutfits;
+          const nextOutfits = previousOutfits.filter(outfit =>
+            !outfit.garments.some(item => item.id === garment.id),
+          );
+          const hasDependentOutfits = nextOutfits.length !== previousOutfits.length;
+          if (hasDependentOutfits && !persistSavedOutfits(nextOutfits)) {
+            deleteButton.disabled = false;
+            return;
+          }
+
+          try {
+            try {
+              await deleteClosetGarment(garment.id);
+            } catch (error) {
+              if (
+                hasDependentOutfits
+                && !persistSavedOutfits(previousOutfits)
+              ) {
+                throw new Error(
+                  `No se pudo eliminar la prenda: ${error.message} `
+                  + "Tampoco se pudieron restaurar los conjuntos asociados.",
+                );
+              }
+              throw error;
+            }
+
+            if (customGarmentSavedId === garment.id) {
+              clearCustomGarmentPreview();
+            }
+            try {
+              await renderSavedClosetGarments();
+            } catch (error) {
+              reportClosetGarmentError(
+                "La prenda se eliminó, pero no se pudo actualizar la lista.",
+                error,
+              );
+              return;
+            }
+            if (hasDependentOutfits) renderSavedOutfits();
+            const message = `Se eliminó «${garment.name}» de Mis prendas guardadas.`
+              + (hasDependentOutfits
+                ? ` También se eliminaron ${dependentOutfits.length} `
+                  + `${dependentOutfits.length === 1 ? "conjunto asociado" : "conjuntos asociados"}.`
+                : "");
+            if (tryOnCustomStatus) tryOnCustomStatus.textContent = message;
+            if (hasDependentOutfits && tryOnSavedOutfitsStatus) {
+              tryOnSavedOutfitsStatus.textContent = message;
+            }
+          } catch (error) {
+            reportClosetGarmentError(
+              "No se pudo eliminar la prenda. Inténtalo nuevamente.",
+              error,
+            );
+          } finally {
+            if (deleteButton.isConnected) deleteButton.disabled = false;
+          }
+        });
+        actions.append(deleteButton, useButton);
+        card.append(name, actions);
+        list.append(card);
+      });
+    });
+    const selectedGarmentIds = new Set(selectedClosetOutfitGarmentIds());
+    tryOnClosetOutfitGarmentGroups.forEach(group => {
+      const category = categories.find(
+        item => item.value === group.dataset.vtonClosetOutfitOptions,
+      );
+      if (!category) return;
+      group.replaceChildren();
+      const garments = savedClosetGarments.filter(
+        garment => garment.category === category.value,
+      );
+      if (!garments.length) {
+        const empty = document.createElement("p");
+        empty.textContent = category.empty;
+        group.append(empty);
+        return;
+      }
+      garments.forEach(garment => {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "closet-outfit-garment-option";
+        option.dataset.garmentId = garment.id;
+        option.setAttribute(
+          "aria-pressed",
+          String(selectedGarmentIds.has(garment.id)),
+        );
+        option.setAttribute("aria-label", garment.name);
+        const tooltipId = `closet-outfit-tooltip-${garment.id}`;
+        option.setAttribute("aria-describedby", tooltipId);
+        option.addEventListener("click", () => {
+          option.setAttribute(
+            "aria-pressed",
+            String(option.getAttribute("aria-pressed") !== "true"),
+          );
+          updateClosetOutfitSaveButton();
+        });
+        const name = document.createElement("span");
+        name.textContent = garment.name;
+        const tooltip = document.createElement("span");
+        tooltip.className = "closet-outfit-garment-tooltip";
+        tooltip.id = tooltipId;
+        tooltip.setAttribute("role", "tooltip");
+        const image = document.createElement("img");
+        image.src = savedClosetGarmentImageUrls.get(garment.id);
+        image.alt = `Vista previa de ${garment.name}`;
+        tooltip.append(image, document.createTextNode(garment.name));
+        option.append(name, tooltip);
+        group.append(option);
+      });
+    });
+    updateSavedOutfitFolderOptions();
+    updateClosetOutfitSaveButton();
+  };
+  const reportClosetGarmentError = (message, error) => {
+    if (tryOnCustomStatus) tryOnCustomStatus.textContent = message;
+    console.error(message, error);
+  };
+  const saveCurrentClosetGarment = async () => {
+    if (!customGarmentFile) {
+      if (tryOnCustomStatus) tryOnCustomStatus.textContent = "Elige una foto de prenda antes de guardarla.";
+      return;
+    }
+    const name = tryOnCustomGarmentName?.value.trim().slice(0, 60) || "";
+    if (!name) {
+      if (tryOnCustomStatus) tryOnCustomStatus.textContent = "Escribe un nombre para la prenda.";
+      tryOnCustomGarmentName?.focus();
+      return;
+    }
+    const category = tryOnCustomGarmentCategory?.value || "upper_body";
+    customGarmentSaveInProgress = true;
+    updateCustomTryOnButton();
+    if (tryOnCustomGarmentRemove) tryOnCustomGarmentRemove.disabled = true;
+    try {
+      const image = await optimizeTryOnPhoto(customGarmentFile);
+      const garment = normalizeClosetGarment({
+        id: window.crypto?.randomUUID?.()
+          || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        name,
+        category,
+        image,
+        saved_at: new Date().toISOString(),
+      });
+      if (!garment) {
+        throw new Error("La prenda necesita nombre, categoría e imagen válidos.");
+      }
+      await writeClosetGarment(garment);
+      clearCustomGarmentPreview();
+      try {
+        await renderSavedClosetGarments();
+      } catch (error) {
+        reportClosetGarmentError(
+          "La prenda se guardó, pero no se pudo actualizar la lista.",
+          error,
+        );
+        return;
+      }
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent =
+          `«${garment.name}» se guardó en Mis Prendas. Ya puedes cargar otra imagen.`;
+      }
+    } catch (error) {
+      reportClosetGarmentError(
+        "No se pudo guardar la prenda. Revisa el almacenamiento disponible e inténtalo nuevamente.",
+        error,
+      );
+    } finally {
+      customGarmentSaveInProgress = false;
+      if (tryOnCustomGarmentRemove) tryOnCustomGarmentRemove.disabled = false;
+      updateCustomTryOnButton();
+    }
+  };
+  const setCustomGarmentPreview = (file, savedId = null, name = "") => {
+    if (customGarmentPreviewUrl) URL.revokeObjectURL(customGarmentPreviewUrl);
+    customGarmentFile = file;
+    customGarmentSavedId = savedId;
+    customGarmentPreviewUrl = URL.createObjectURL(file);
+    if (tryOnCustomGarmentPreview) {
+      tryOnCustomGarmentPreview.src = customGarmentPreviewUrl;
+      tryOnCustomGarmentPreview.hidden = false;
+    }
+    if (tryOnCustomGarmentName) {
+      tryOnCustomGarmentName.value = name
+        || file.name.replace(/\.[^.]+$/, "").slice(0, 60);
+    }
+    if (tryOnCustomGarmentEmpty) tryOnCustomGarmentEmpty.hidden = true;
+    if (tryOnCustomGarmentActions) tryOnCustomGarmentActions.hidden = true;
+    if (tryOnCustomGarmentRemove) tryOnCustomGarmentRemove.hidden = false;
+    if (tryOnCustomResult) tryOnCustomResult.hidden = true;
+    updateCustomTryOnButton();
+  };
+  const clearCustomGarmentPreview = () => {
+    if (customGarmentPreviewUrl) URL.revokeObjectURL(customGarmentPreviewUrl);
+    customGarmentPreviewUrl = null;
+    customGarmentFile = null;
+    customGarmentSavedId = null;
+    if (tryOnCustomGarmentPreview) {
+      tryOnCustomGarmentPreview.removeAttribute("src");
+      tryOnCustomGarmentPreview.hidden = true;
+    }
+    if (tryOnCustomGarmentName) {
+      tryOnCustomGarmentName.value = "";
+      tryOnCustomGarmentName.disabled = false;
+    }
+    if (tryOnCustomGarmentEmpty) tryOnCustomGarmentEmpty.hidden = false;
+    if (tryOnCustomGarmentActions) tryOnCustomGarmentActions.hidden = false;
+    if (tryOnCustomGarmentRemove) tryOnCustomGarmentRemove.hidden = true;
+    if (tryOnCustomResult) tryOnCustomResult.hidden = true;
+    if (tryOnCustomGarmentCamera) tryOnCustomGarmentCamera.value = "";
+    if (tryOnCustomGarmentGallery) tryOnCustomGarmentGallery.value = "";
+    updateCustomTryOnButton();
+  };
+  const handleCustomGarmentFile = file => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent =
+          "Selecciona un archivo de imagen para tu prenda.";
+      }
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent = "La foto de la prenda debe tener un tamaño máximo de 10 MB.";
+      }
+      return;
+    }
+    setCustomGarmentPreview(file);
+    if (tryOnCustomGarmentCategory) tryOnCustomGarmentCategory.disabled = false;
+    if (tryOnCustomStatus) {
+      tryOnCustomStatus.textContent =
+        "Prenda lista. Puedes probarla o guardarla en Mis Prendas.";
+    }
+  };
+  const handleCustomGarmentSelection = event => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    handleCustomGarmentFile(file);
+  };
+  const setClosetPersonPhoto = file => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent = "Selecciona un archivo de imagen para Tu Foto.";
+      }
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent =
+          "La foto personal debe tener un tamaño máximo de 10 MB.";
+      }
+      return;
+    }
+    closetPersonPhotoOverrideActive = true;
+    closetPersonPhotoOverride = file;
+    if (tryOnCustomResult) tryOnCustomResult.hidden = true;
+    if (tryOnCustomResultImage) tryOnCustomResultImage.removeAttribute("src");
+    syncTryOnPhoto();
+    if (tryOnCustomStatus) {
+      tryOnCustomStatus.textContent = "Foto lista para probar tus prendas.";
+    }
+  };
+  const handleClosetPersonPhotoSelection = event => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (tryOnClosetPersonCamera) tryOnClosetPersonCamera.value = "";
+    if (tryOnClosetPersonGallery) tryOnClosetPersonGallery.value = "";
+    setClosetPersonPhoto(file);
+  };
+  const handleClosetPersonDragOver = event => {
+    if (!Array.from(event.dataTransfer?.types || []).includes("Files")) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    tryOnClosetPersonDropZone?.classList.add("is-drag-over");
+  };
+  tryOnClosetPersonDropZone?.addEventListener(
+    "dragenter",
+    handleClosetPersonDragOver,
+  );
+  tryOnClosetPersonDropZone?.addEventListener(
+    "dragover",
+    handleClosetPersonDragOver,
+  );
+  tryOnClosetPersonDropZone?.addEventListener("dragleave", event => {
+    if (
+      event.relatedTarget instanceof Node
+      && tryOnClosetPersonDropZone.contains(event.relatedTarget)
+    ) return;
+    tryOnClosetPersonDropZone.classList.remove("is-drag-over");
+  });
+  tryOnClosetPersonDropZone?.addEventListener("drop", event => {
+    if (!event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    tryOnClosetPersonDropZone.classList.remove("is-drag-over");
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length > 1) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent = "Suelta una sola foto personal a la vez.";
+      }
+      return;
+    }
+    setClosetPersonPhoto(files[0]);
+  });
+  tryOnClosetPersonCamera?.addEventListener(
+    "change",
+    handleClosetPersonPhotoSelection,
+  );
+  tryOnClosetPersonGallery?.addEventListener(
+    "change",
+    handleClosetPersonPhotoSelection,
+  );
+  tryOnClosetPersonRemoveButton?.addEventListener("click", () => {
+    closetPersonPhotoOverrideActive = true;
+    closetPersonPhotoOverride = null;
+    if (tryOnCustomResult) tryOnCustomResult.hidden = true;
+    if (tryOnCustomResultImage) tryOnCustomResultImage.removeAttribute("src");
+    if (tryOnCustomStatus) {
+      tryOnCustomStatus.textContent =
+        "Toma una foto, elige una de tu galería o arrástrala a Tu Foto.";
+    }
+    syncTryOnPhoto();
+  });
+  const handleCustomGarmentDragOver = event => {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    tryOnCustomGarmentDropZone?.classList.add("is-drag-over");
+  };
+  tryOnCustomGarmentDropZone?.addEventListener(
+    "dragenter",
+    handleCustomGarmentDragOver,
+  );
+  tryOnCustomGarmentDropZone?.addEventListener(
+    "dragover",
+    handleCustomGarmentDragOver,
+  );
+  tryOnCustomGarmentDropZone?.addEventListener("dragleave", event => {
+    if (
+      event.relatedTarget instanceof Node
+      && tryOnCustomGarmentDropZone.contains(event.relatedTarget)
+    ) return;
+    tryOnCustomGarmentDropZone.classList.remove("is-drag-over");
+  });
+  tryOnCustomGarmentDropZone?.addEventListener("drop", event => {
+    event.preventDefault();
+    tryOnCustomGarmentDropZone.classList.remove("is-drag-over");
+    const files = Array.from(event.dataTransfer?.files || []);
+    if (!files.length) return;
+    if (files.length > 1) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent = "Suelta una sola imagen de prenda a la vez.";
+      }
+      return;
+    }
+    handleCustomGarmentFile(files[0]);
+  });
+  tryOnCustomGarmentCamera?.addEventListener("change", handleCustomGarmentSelection);
+  tryOnCustomGarmentGallery?.addEventListener("change", handleCustomGarmentSelection);
+  tryOnCustomGarmentRemove?.addEventListener("click", clearCustomGarmentPreview);
+  tryOnCustomGarmentSaveButton?.addEventListener(
+    "click",
+    () => void saveCurrentClosetGarment(),
+  );
+  tryOnCustomGarmentCategory?.addEventListener("change", () => {
+    if (customGarmentSavedId) {
+      customGarmentSavedId = null;
+      updateCustomTryOnButton();
+    }
+    if (tryOnCustomResult) tryOnCustomResult.hidden = true;
+  });
+  void renderSavedClosetGarments().catch(error => {
+    reportClosetGarmentError(
+      "No se pudieron cargar las prendas guardadas en este navegador.",
+      error,
+    );
+  });
+  tryOnCustomGenerateButton?.addEventListener("click", async () => {
+    const closetPersonPhoto = getClosetPersonPhoto();
+    if (!hasClosetPersonPhoto()) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent =
+          "Primero selecciona tu foto personal en Tu Calce.";
+      }
+      return;
+    }
+    if (!customGarmentFile) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent = "Toma o elige una foto de la prenda.";
+      }
+      return;
+    }
+    if (customGarmentFile.size > 10 * 1024 * 1024) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent = "La foto de la prenda debe tener un tamaño máximo de 10 MB.";
+      }
+      return;
+    }
+    if (closetPersonPhoto.size > 10 * 1024 * 1024) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent = "La foto de Tu Calce debe tener un tamaño máximo de 10 MB.";
+      }
+      return;
+    }
+
+    tryOnRequestController?.abort();
+    tryOnRequestController = new AbortController();
+    const timeout = window.setTimeout(() => tryOnRequestController.abort(), 600000);
+    tryOnCustomGenerateButton.disabled = true;
+    if (tryOnCustomResult) tryOnCustomResult.hidden = true;
+    if (tryOnCustomStatus) tryOnCustomStatus.textContent = "Preparando tus fotos y la sesión…";
+    try {
+      const [accessToken, optimizedPerson, optimizedGarment] = await Promise.all([
+        window.calceGetAccessToken?.(),
+        optimizeTryOnPhoto(closetPersonPhoto),
+        optimizeTryOnPhoto(customGarmentFile),
+      ]);
+      if (!accessToken) {
+        if (tryOnCustomStatus) tryOnCustomStatus.textContent = "Inicia sesión para usar el Probador.";
+        return;
+      }
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent = "Generando la prueba de tu prenda…";
+      }
+      const provider = tryOnClosetProviderSelect?.value || "automatic";
+      const response = await fetch("/api/try-on", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          person_image_base64: await fileAsBase64(optimizedPerson),
+          garment_image_base64: await fileAsBase64(optimizedGarment),
+          garment_category: tryOnCustomGarmentCategory?.value || "upper_body",
+          provider,
+          gender: tryOnClosetGenderSelect?.value || "woman",
+        }),
+        signal: tryOnRequestController.signal,
+      });
+      const data = await readJsonResponse(response, "Mis Prendas");
+      if (!response.ok) {
+        throw new Error(data.error || `El servidor respondió HTTP ${response.status}.`);
+      }
+      let resultImageSource;
+      if (typeof data.result_image_url === "string") {
+        const resultUrl = new URL(data.result_image_url);
+        if (resultUrl.protocol !== "https:") {
+          throw new Error("El proveedor devolvió una URL de imagen no segura.");
+        }
+        resultImageSource = resultUrl.href;
+      } else if (
+        typeof data.result_image_data_url === "string"
+        && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/
+          .test(data.result_image_data_url)
+      ) {
+        resultImageSource = data.result_image_data_url;
+      } else {
+        throw new Error("El proveedor no devolvió una imagen válida.");
+      }
+      if (tryOnCustomResultImage) tryOnCustomResultImage.src = resultImageSource;
+      if (tryOnCustomResultStatus) {
+        tryOnCustomResultStatus.textContent = data.detail || "Prueba virtual completada.";
+      }
+      if (tryOnCustomResult) tryOnCustomResult.hidden = false;
+      if (tryOnCustomStatus) tryOnCustomStatus.textContent = "Prueba virtual completada.";
+    } catch (error) {
+      if (tryOnCustomStatus) {
+        tryOnCustomStatus.textContent = error.name === "AbortError"
+          ? "La solicitud tardó demasiado y se canceló. Inténtalo nuevamente."
+          : error.message || "No se pudo completar la prueba virtual.";
+      }
+      console.error("No se pudo probar la prenda propia.", error);
+    } finally {
+      window.clearTimeout(timeout);
+      updateCustomTryOnButton();
+    }
+  });
+
   tryOnGenerateButton?.addEventListener("click", async () => {
     const productUrls = selectedTryOnProductOptions().map(option => option.value);
     const provider = tryOnProviderSelect?.value || "automatic";
@@ -4456,8 +6229,13 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       console.error("No se encontró el selector de prendas del Probador.");
       return;
     }
-    if (!selectedPhoto || !productUrls.length) {
-      tryOnStatus.textContent = "Selecciona una foto en Inicio y al menos una prenda.";
+    if (
+      !selectedPhoto
+      || tryOnPhotoDismissed
+      || !tryOnPhotoSelectionMade
+      || !productUrls.length
+    ) {
+      tryOnStatus.textContent = "Selecciona una foto y al menos una prenda.";
       return;
     }
     if (selectedPhoto.size > 10 * 1024 * 1024) {
@@ -4482,7 +6260,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       }
       const personImageBase64 = await fileAsBase64(optimizedPhoto);
       const providerStatus = {
-        automatic: "Generando la prueba virtual…",
+        automatic: "Probando los proveedores disponibles en orden…",
         rapidapi: "Generando con Try on Clothes Pro…",
         datatobiz: "Generando directamente con DataToBiz…",
         diffusion: "Generando directamente con Try-On Diffusion…",
@@ -4543,7 +6321,10 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       window.clearTimeout(timeout);
       if (tryOnGenerateButton) {
         tryOnGenerateButton.disabled = (
-          !selectedPhoto || selectedTryOnProductOptions().length === 0
+          !selectedPhoto
+          || tryOnPhotoDismissed
+          || !tryOnPhotoSelectionMade
+          || selectedTryOnProductOptions().length === 0
         );
       }
     }
@@ -4608,17 +6389,24 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   };
 
-  const getTryOnPhotoKey = () => {
-    let key = sessionStorage.getItem(tryOnPhotoSessionKey);
+  const getTryOnPhotoKey = (
+    sessionKey = tryOnPhotoSessionKey,
+    prefix = "try-on-session",
+  ) => {
+    let key = sessionStorage.getItem(sessionKey);
     if (!key) {
-      key = `try-on-session-${crypto.randomUUID()}`;
-      sessionStorage.setItem(tryOnPhotoSessionKey, key);
+      key = `${prefix}-${crypto.randomUUID()}`;
+      sessionStorage.setItem(sessionKey, key);
     }
     return key;
   };
 
-  const saveTryOnPhotoForSession = async file => {
-    const key = getTryOnPhotoKey();
+  const saveTryOnPhotoForSession = async (
+    file,
+    sessionKey = tryOnPhotoSessionKey,
+    prefix = "try-on-session",
+  ) => {
+    const key = getTryOnPhotoKey(sessionKey, prefix);
     const database = await openPhotoDatabase();
     try {
       await new Promise((resolve, reject) => {
@@ -4643,8 +6431,10 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   };
 
-  const loadTryOnPhotoForSession = async () => {
-    const key = sessionStorage.getItem(tryOnPhotoSessionKey);
+  const loadTryOnPhotoForSession = async (
+    sessionKey = tryOnPhotoSessionKey,
+  ) => {
+    const key = sessionStorage.getItem(sessionKey);
     if (!key) return null;
     const database = await openPhotoDatabase();
     try {
@@ -4661,9 +6451,11 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   };
 
-  const removeTryOnPhotoForSession = async () => {
-    const key = sessionStorage.getItem(tryOnPhotoSessionKey);
-    sessionStorage.removeItem(tryOnPhotoSessionKey);
+  const removeTryOnPhotoForSession = async (
+    sessionKey = tryOnPhotoSessionKey,
+  ) => {
+    const key = sessionStorage.getItem(sessionKey);
+    sessionStorage.removeItem(sessionKey);
     if (!key) return;
     const database = await openPhotoDatabase();
     try {
@@ -4736,9 +6528,33 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (cameraButton) cameraButton.disabled = false;
   };
 
-  const showSelectedPhoto = (file, persist = true, resetAnalysis = true) => {
+  const stopTryOnCamera = () => {
+    tryOnCameraStream?.getTracks().forEach(track => track.stop());
+    tryOnCameraStream = null;
+    if (tryOnCameraVideo) tryOnCameraVideo.srcObject = null;
+    if (tryOnCameraPanel) tryOnCameraPanel.hidden = true;
+    if (tryOnCameraOpenButton) tryOnCameraOpenButton.disabled = false;
+  };
+
+  const showSelectedPhoto = (
+    file,
+    persist = true,
+    resetAnalysis = true,
+    isTuCalcePhoto = true,
+  ) => {
     selectedPhoto = file;
-    tryOnPhotoSavePromise = saveTryOnPhotoForSession(file)
+    if (isTuCalcePhoto) selectedTuCalcePhoto = file;
+    if (isTuCalcePhoto && resetAnalysis) changedWizardSteps.add(1);
+    tryOnPhotoDismissed = false;
+    const photoSaves = [saveTryOnPhotoForSession(file)];
+    if (isTuCalcePhoto) {
+      photoSaves.push(saveTryOnPhotoForSession(
+        file,
+        tuCalcePhotoSessionKey,
+        "try-on-session-tu-calce",
+      ));
+    }
+    tryOnPhotoSavePromise = Promise.all(photoSaves)
       .then(() => true)
       .catch(error => {
         console.error("No se pudo conservar la foto para el Probador.", error);
@@ -4750,6 +6566,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     syncTryOnPhoto();
     nextButton.disabled = true;
     if (resetAnalysis) {
+      resetCalcePhotoSaveForm();
       currentPalette = [];
       window.dispatchEvent(new CustomEvent("matices:palette-updated"));
       paletteSummaryStatus.textContent = "Completa el análisis de la foto para ver tu paleta.";
@@ -4765,7 +6582,8 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     reader.onload = () => {
       preview.src = reader.result;
       previewBox.hidden = false;
-      rememberRow.hidden = false;
+      if (photoActions) photoActions.hidden = true;
+      if (rememberRow) rememberRow.hidden = false;
       nextButton.disabled = false;
       setStatus("");
       if (persist) persistSelectedPhoto(file);
@@ -4773,7 +6591,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     reader.onerror = () => {
       selectedPhoto = null;
       previewBox.hidden = true;
-      rememberRow.hidden = true;
+      if (photoActions) photoActions.hidden = false;
+      if (rememberRow) rememberRow.hidden = true;
+      syncTryOnPhoto();
       setStatus("No se pudo mostrar la foto. Intenta seleccionarla nuevamente.");
     };
     reader.readAsDataURL(file);
@@ -4793,15 +6613,23 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   };
 
   const removeSelectedPhoto = () => {
+    changedWizardSteps.add(1);
     window.dispatchEvent(new CustomEvent("matices:photo-removed"));
+    resetCalcePhotoSaveForm();
     selectedPhoto = null;
+    selectedTuCalcePhoto = null;
+    tryOnPhotoDismissed = false;
     syncTryOnPhoto();
-    removeTryOnPhotoForSession().catch(error => {
-      console.error("No se pudo eliminar la foto temporal del Probador.", error);
+    Promise.all([
+      removeTryOnPhotoForSession(),
+      removeTryOnPhotoForSession(tuCalcePhotoSessionKey),
+    ]).catch(error => {
+      console.error("No se pudieron eliminar las fotos de la sesión.", error);
     });
     if (fileInput) fileInput.value = "";
     if (preview) preview.removeAttribute("src");
     if (previewBox) previewBox.hidden = true;
+    if (photoActions) photoActions.hidden = false;
     if (rememberRow) rememberRow.hidden = true;
     if (rememberBox) rememberBox.checked = false;
     if (rememberStatus) rememberStatus.textContent = "Eliminando la foto guardada…";
@@ -4830,7 +6658,18 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     setStatus("Imagen eliminada. Puedes elegir o tomar otra foto.");
   };
 
+  const dismissTryOnPhoto = () => {
+    tryOnPhotoDismissed = true;
+    if (tryOnResult) tryOnResult.hidden = true;
+    if (tryOnResultImage) tryOnResultImage.removeAttribute("src");
+    if (tryOnResultStatus) tryOnResultStatus.textContent = "";
+    if (tryOnStatus) tryOnStatus.textContent = "";
+    syncTryOnPhoto();
+  };
+
   window.addEventListener("matices:clear-account-data", () => {
+    closetPersonPhotoOverride = null;
+    closetPersonPhotoOverrideActive = false;
     removeSelectedPhoto();
   });
 
@@ -4854,8 +6693,6 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     panels.forEach(panel => {
       panel.hidden = Number(panel.dataset.wizardPanel) !== currentStep;
     });
-    const resultsPanel = document.querySelector(".wizard-page-results");
-    if (resultsPanel) resultsPanel.hidden = currentStep !== panels.length;
     if (stepInput) stepInput.value = String(currentStep);
     updateProgress(currentStep);
     accountLinks.forEach(link => link.removeAttribute("aria-current"));
@@ -4872,8 +6709,6 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       panel.hidden = true;
     });
     accountPanel.hidden = false;
-    const resultsPanel = document.querySelector(".wizard-page-results");
-    if (resultsPanel) resultsPanel.hidden = true;
     document.getElementById("home-link")?.removeAttribute("aria-current");
     document.getElementById("catalog-link")?.removeAttribute("aria-current");
     const selectedAuthMode = accountLinks.find(
@@ -4977,6 +6812,20 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     });
   };
 
+  const clearFollowingWizardData = step => {
+    if (!changedWizardSteps.has(step)) return;
+    if (step === 1) {
+      wizard.querySelectorAll('[data-wizard-panel="2"] .measurement-input')
+        .forEach(field => {
+          field.value = "";
+        });
+    }
+    if (step === 1 || step === 2) updateSizeSummary();
+    for (const changedStep of changedWizardSteps) {
+      if (changedStep >= step) changedWizardSteps.delete(changedStep);
+    }
+  };
+
   const applyAnalysis = palette => {
     currentPalette = palette;
     const average = palette.reduce((sum, item) => {
@@ -5019,6 +6868,770 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       detail: { palette },
     }));
   };
+
+  const isValidCalcePalette = palette => (
+    Array.isArray(palette)
+    && palette.length > 0
+    && palette.every(item => (
+      typeof item?.hex === "string"
+      && /^#[\da-f]{6}$/i.test(item.hex)
+      && Array.isArray(item.rgb)
+      && item.rgb.length === 3
+      && item.rgb.every(value => (
+        Number.isFinite(value) && value >= 0 && value <= 255
+      ))
+    ))
+  );
+  const getCalcePhotosAccount = async () => {
+    await window.calceAuthStateReady;
+    const client = window.calceSupabaseClient;
+    if (!window.calceAuthenticated || !client) return null;
+    const { data, error } = await client.auth.getUser();
+    if (error) throw error;
+    if (!data.user?.id) return null;
+    return { client, user: data.user };
+  };
+  const formatSavedMeasure = value => (
+    value === null
+      ? "Sin ingresar"
+      : `${new Intl.NumberFormat("es-CL", { maximumFractionDigits: 1 }).format(value)} cm`
+  );
+  const renderSavedCalcePhotoTooltip = photo => {
+    const image = document.createElement("img");
+    image.src = photo.signedUrl;
+    image.alt = `Foto guardada: ${photo.photo_name}`;
+    image.loading = "lazy";
+
+    const details = document.createElement("div");
+    details.className = "calce-saved-photo-tooltip-details";
+    const title = document.createElement("strong");
+    title.textContent = photo.photo_name;
+    const measures = document.createElement("p");
+    measures.textContent = [
+      `Busto: ${formatSavedMeasure(photo.bust)}`,
+      `Cintura: ${formatSavedMeasure(photo.waist)}`,
+      `Cadera: ${formatSavedMeasure(photo.hip)}`,
+    ].join(" · ");
+
+    const colorsTitle = document.createElement("strong");
+    colorsTitle.textContent = "Colores recomendados";
+    const colors = document.createElement("div");
+    colors.className = "calce-saved-photo-colors";
+    photo.color_palette.forEach(color => {
+      const colorItem = document.createElement("span");
+      colorItem.className = "calce-saved-photo-color-item";
+      const swatch = document.createElement("span");
+      swatch.className = "calce-saved-photo-color";
+      swatch.style.setProperty("--saved-color", color.hex);
+      swatch.setAttribute("aria-hidden", "true");
+      const name = document.createElement("span");
+      name.textContent = `${colorNameFromHex(color.hex)} ${color.hex}`;
+      colorItem.append(swatch, name);
+      colors.append(colorItem);
+    });
+
+    details.append(title, measures, colorsTitle, colors);
+    return [image, details];
+  };
+  const savedCalcePhotoPickers = new Map();
+  const hideSavedCalcePhotoTooltip = select => {
+    const picker = savedCalcePhotoPickers.get(select);
+    if (!picker) return;
+    picker.tooltip.hidden = true;
+    picker.selector.removeAttribute("data-tooltip-visible");
+  };
+  const showSavedCalcePhotoTooltip = (select, photoId, target) => {
+    const picker = savedCalcePhotoPickers.get(select);
+    const photo = savedCalcePhotos.find(item => item.id === photoId);
+    if (!picker || !photo) {
+      hideSavedCalcePhotoTooltip(select);
+      return;
+    }
+
+    picker.tooltip.replaceChildren(...renderSavedCalcePhotoTooltip(photo));
+    picker.tooltip.hidden = false;
+    picker.selector.dataset.tooltipVisible = "true";
+    const targetRect = target.getBoundingClientRect();
+    const tooltipRect = picker.tooltip.getBoundingClientRect();
+    const margin = 12;
+    const tooltipWidth = tooltipRect.width || Math.min(390, window.innerWidth - margin * 2);
+    const tooltipHeight = tooltipRect.height || 180;
+    let left = targetRect.right + margin;
+    if (left + tooltipWidth > window.innerWidth - margin) {
+      left = targetRect.left - tooltipWidth - margin;
+    }
+    left = Math.max(
+      margin,
+      Math.min(left, window.innerWidth - tooltipWidth - margin),
+    );
+    const top = Math.max(
+      margin,
+      Math.min(targetRect.top, window.innerHeight - tooltipHeight - margin),
+    );
+    picker.tooltip.style.left = `${left}px`;
+    picker.tooltip.style.top = `${top}px`;
+  };
+  const closeSavedCalcePhotoPicker = picker => {
+    picker.menu.hidden = true;
+    picker.trigger.setAttribute("aria-expanded", "false");
+    hideSavedCalcePhotoTooltip(picker.select);
+  };
+  const syncSavedCalcePhotoPicker = select => {
+    const picker = savedCalcePhotoPickers.get(select);
+    if (!picker) return;
+    const selectedOption = select.selectedOptions[0] || select.options[0];
+    picker.triggerLabel.textContent = selectedOption?.textContent
+      || "Selecciona datos guardados";
+    picker.trigger.disabled = select.disabled;
+    picker.options.forEach(option => {
+      option.setAttribute(
+        "aria-selected",
+        String(option.dataset.value === select.value),
+      );
+    });
+  };
+  const renderSavedCalcePhotoPickerOptions = select => {
+    const picker = savedCalcePhotoPickers.get(select);
+    if (!picker) return;
+    const options = Array.from(select.options).map(option => {
+      const optionButton = document.createElement("button");
+      optionButton.type = "button";
+      optionButton.className = "calce-saved-photo-picker-option";
+      optionButton.setAttribute("role", "option");
+      optionButton.setAttribute("aria-selected", String(option.value === select.value));
+      optionButton.setAttribute("aria-describedby", picker.tooltip.id);
+      optionButton.tabIndex = -1;
+      optionButton.dataset.value = option.value;
+      optionButton.textContent = option.textContent || "";
+      return optionButton;
+    });
+    picker.menu.replaceChildren(...options);
+    picker.options = options;
+    syncSavedCalcePhotoPicker(select);
+  };
+  const initializeSavedCalcePhotoPicker = ({ select, tooltip }) => {
+    if (!select || !tooltip) return;
+    const selector = select.closest(".calce-saved-photos-selector");
+    if (!selector) return;
+
+    const pickerContainer = document.createElement("div");
+    pickerContainer.className = "calce-saved-photo-picker";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "calce-saved-photo-picker-trigger";
+    trigger.setAttribute("role", "combobox");
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-controls", `${select.id}-options`);
+    trigger.setAttribute("aria-label", select.getAttribute("aria-label") || "Datos guardados");
+    trigger.setAttribute("aria-describedby", tooltip.id);
+    const triggerLabel = document.createElement("span");
+    triggerLabel.className = "calce-saved-photo-picker-trigger-label";
+    const arrow = document.createElement("span");
+    arrow.className = "calce-saved-photo-picker-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    trigger.append(triggerLabel, arrow);
+
+    const menu = document.createElement("div");
+    menu.id = `${select.id}-options`;
+    menu.className = "calce-saved-photo-picker-menu";
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", select.getAttribute("aria-label") || "Datos guardados");
+    menu.hidden = true;
+    pickerContainer.append(trigger, menu);
+    select.classList.add("calce-saved-photo-native-select");
+    select.hidden = true;
+    select.tabIndex = -1;
+    select.setAttribute("aria-hidden", "true");
+    select.insertAdjacentElement("afterend", pickerContainer);
+
+    const picker = {
+      select,
+      selector,
+      tooltip,
+      trigger,
+      triggerLabel,
+      menu,
+      options: [],
+    };
+    savedCalcePhotoPickers.set(select, picker);
+
+    const open = () => {
+      if (select.disabled) return;
+      menu.hidden = false;
+      trigger.setAttribute("aria-expanded", "true");
+      const selected = picker.options.find(option => option.dataset.value === select.value);
+      (selected || picker.options[0])?.focus();
+    };
+    const choose = option => {
+      select.value = option.dataset.value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      closeSavedCalcePhotoPicker(picker);
+      trigger.focus({ preventScroll: true });
+    };
+    trigger.addEventListener("click", () => {
+      if (menu.hidden) open();
+      else closeSavedCalcePhotoPicker(picker);
+    });
+    trigger.addEventListener("keydown", event => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      open();
+    });
+    trigger.addEventListener("pointerenter", () => {
+      showSavedCalcePhotoTooltip(select, select.value, trigger);
+    });
+    trigger.addEventListener("pointerleave", event => {
+      if (menu.contains(event.relatedTarget) || tooltip.contains(event.relatedTarget)) return;
+      hideSavedCalcePhotoTooltip(select);
+    });
+    trigger.addEventListener("focus", () => {
+      showSavedCalcePhotoTooltip(select, select.value, trigger);
+    });
+    trigger.addEventListener("blur", event => {
+      if (menu.contains(event.relatedTarget) || tooltip.contains(event.relatedTarget)) return;
+      if (selector.contains(event.relatedTarget)) hideSavedCalcePhotoTooltip(select);
+      else closeSavedCalcePhotoPicker(picker);
+    });
+    tooltip.addEventListener("pointerleave", event => {
+      if (menu.contains(event.relatedTarget) || trigger.contains(event.relatedTarget)) return;
+      hideSavedCalcePhotoTooltip(select);
+    });
+    menu.addEventListener("pointerover", event => {
+      const option = event.target.closest(".calce-saved-photo-picker-option");
+      if (option && menu.contains(option)) {
+        showSavedCalcePhotoTooltip(select, option.dataset.value, option);
+      }
+    });
+    menu.addEventListener("pointerout", event => {
+      const option = event.target.closest(".calce-saved-photo-picker-option");
+      if (!option || menu.contains(event.relatedTarget)) return;
+      if (tooltip.contains(event.relatedTarget)) return;
+      hideSavedCalcePhotoTooltip(select);
+    });
+    menu.addEventListener("click", event => {
+      const option = event.target.closest(".calce-saved-photo-picker-option");
+      if (option && menu.contains(option)) choose(option);
+    });
+    menu.addEventListener("keydown", event => {
+      const option = event.target.closest(".calce-saved-photo-picker-option");
+      if (!option) return;
+      const index = picker.options.indexOf(option);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeSavedCalcePhotoPicker(picker);
+        trigger.focus();
+        return;
+      }
+      let nextIndex = index;
+      if (event.key === "ArrowDown") nextIndex = Math.min(index + 1, picker.options.length - 1);
+      else if (event.key === "ArrowUp") nextIndex = Math.max(index - 1, 0);
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = picker.options.length - 1;
+      else return;
+      event.preventDefault();
+      picker.options[nextIndex]?.focus();
+    });
+    menu.addEventListener("focusin", event => {
+      const option = event.target.closest(".calce-saved-photo-picker-option");
+      if (option) showSavedCalcePhotoTooltip(select, option.dataset.value, option);
+    });
+    menu.addEventListener("focusout", event => {
+      if (menu.contains(event.relatedTarget) || event.relatedTarget === trigger) return;
+      if (selector.contains(event.relatedTarget)) hideSavedCalcePhotoTooltip(select);
+      else closeSavedCalcePhotoPicker(picker);
+    });
+    document.addEventListener("pointerdown", event => {
+      if (!selector.contains(event.target)) closeSavedCalcePhotoPicker(picker);
+    });
+    select.addEventListener("change", () => syncSavedCalcePhotoPicker(select));
+    new MutationObserver(() => syncSavedCalcePhotoPicker(select)).observe(select, {
+      attributes: true,
+      attributeFilter: ["disabled"],
+      childList: true,
+    });
+    renderSavedCalcePhotoPickerOptions(select);
+  };
+  const setSavedCalcePhotoOptions = (select, photos, placeholderText) => {
+    if (!select) return;
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = placeholderText;
+    select.replaceChildren(
+      placeholder,
+      ...photos.map(photo => {
+        const option = document.createElement("option");
+        option.value = photo.id;
+        option.textContent = photo.photo_name;
+        return option;
+      }),
+    );
+    select.value = "";
+    select.disabled = photos.length === 0;
+    renderSavedCalcePhotoPickerOptions(select);
+  };
+  const savedCalcePhotoSelectors = [
+    {
+      select: savedCalcePhotosSelect,
+      tooltip: savedCalcePhotoTooltip,
+      status: savedCalcePhotosStatus,
+    },
+    {
+      select: tryOnSavedCalcePhotosSelect,
+      tooltip: tryOnSavedCalcePhotoTooltip,
+      status: tryOnSavedCalcePhotosStatus,
+    },
+  ];
+  savedCalcePhotoSelectors.forEach(initializeSavedCalcePhotoPicker);
+  const updateSavedCalcePhotoSelectors = (
+    photos,
+    placeholderText,
+    statusText,
+  ) => {
+    savedCalcePhotoSelectors.forEach(({ select, tooltip, status }) => {
+      setSavedCalcePhotoOptions(select, photos, placeholderText);
+      if (tooltip) {
+        tooltip.replaceChildren();
+        hideSavedCalcePhotoTooltip(select);
+      }
+      if (status) status.textContent = statusText;
+    });
+  };
+  const normalizeCalcePhotoName = name => name.trim().toLowerCase();
+  let savedCalcePhotosUserId = null;
+  const renderSavedCalceProfiles = () => {
+    if (!savedCalceProfilesStatus || !savedCalceProfilesList) return;
+    savedCalceProfilesList.replaceChildren();
+    if (!savedCalcePhotosUserId) {
+      const currentStatus = savedCalcePhotosStatus?.textContent || "";
+      savedCalceProfilesStatus.textContent = currentStatus.includes(
+        "No se pudieron cargar",
+      )
+        ? currentStatus
+        : "Inicia sesión para ver tus perfiles guardados.";
+      return;
+    }
+    if (!savedCalcePhotos.length) {
+      savedCalceProfilesStatus.textContent = "No tienes perfiles guardados.";
+      return;
+    }
+
+    savedCalceProfilesStatus.textContent = savedCalcePhotos.length === 1
+      ? "Tienes 1 perfil guardado."
+      : `Tienes ${savedCalcePhotos.length} perfiles guardados.`;
+    savedCalcePhotos.forEach(photo => {
+      const card = document.createElement("article");
+      card.className = "saved-calce-profile-card";
+      const [image, details] = renderSavedCalcePhotoTooltip(photo);
+      image.className = "saved-calce-profile-photo";
+      card.append(image, details);
+      savedCalceProfilesList.append(card);
+    });
+  };
+  const loadSavedCalcePhotos = (refreshAfterCurrent = false) => {
+    if (!savedCalcePhotosSelect || !savedCalcePhotosStatus) {
+      return Promise.resolve();
+    }
+    if (savedCalcePhotosLoadPromise) {
+      return refreshAfterCurrent
+        ? savedCalcePhotosLoadPromise.then(() => loadSavedCalcePhotos())
+        : savedCalcePhotosLoadPromise;
+    }
+
+    const request = (async () => {
+      updateSavedCalcePhotoSelectors(
+        [],
+        "Cargando tus datos guardados…",
+        "Cargando tus fotos guardadas…",
+      );
+      if (savedCalceProfilesDialog?.open) {
+        savedCalceProfilesList?.replaceChildren();
+        if (savedCalceProfilesStatus) {
+          savedCalceProfilesStatus.textContent = "Cargando tus perfiles guardados…";
+        }
+      }
+      try {
+        const account = await getCalcePhotosAccount();
+        if (!account) {
+          savedCalcePhotos = [];
+          savedCalcePhotosUserId = null;
+          updateSavedCalcePhotoSelectors(
+            [],
+            "Inicia sesión para ver los datos guardados.",
+            "Inicia sesión para ver tus fotos guardadas.",
+          );
+          renderSavedCalceProfiles();
+          return;
+        }
+
+        const { data, error } = await account.client
+          .from("user_calce_photos")
+          .select("id, photo_name, photo_path, bust, waist, hip, color_palette, created_at")
+          .eq("user_id", account.user.id)
+          .order("created_at", { ascending: false });
+        if (error) throw error;
+        if (!Array.isArray(data)) {
+          throw new Error("Supabase devolvió una lista de fotos inválida.");
+        }
+
+        const photos = [];
+        for (const record of data) {
+          if (
+            typeof record?.id !== "string"
+            || typeof record.photo_name !== "string"
+            || typeof record.photo_path !== "string"
+            || !record.photo_path.startsWith(
+              `${account.user.id}/calce-photos/`,
+            )
+            || !isValidCalcePalette(record.color_palette)
+          ) {
+            throw new Error("Supabase devolvió datos de foto inválidos.");
+          }
+          const measures = ["bust", "waist", "hip"].map(key => {
+            const value = record[key];
+            if (value === null) return null;
+            const number = Number(value);
+            if (!Number.isFinite(number)) {
+              throw new Error("Una foto guardada contiene medidas inválidas.");
+            }
+            return number;
+          });
+          const { data: signedPhoto, error: signedPhotoError } = await account.client
+            .storage
+            .from(calcePhotoBucket)
+            .createSignedUrl(record.photo_path, 3600);
+          if (signedPhotoError) throw signedPhotoError;
+          if (typeof signedPhoto?.signedUrl !== "string") {
+            throw new Error("No se pudo crear el enlace privado de una foto.");
+          }
+          photos.push({
+            id: record.id,
+            photo_name: record.photo_name,
+            photo_path: record.photo_path,
+            bust: measures[0],
+            waist: measures[1],
+            hip: measures[2],
+            color_palette: record.color_palette,
+            signedUrl: signedPhoto.signedUrl,
+          });
+        }
+
+        const { data: currentUser, error: currentUserError } =
+          await account.client.auth.getUser();
+        if (currentUserError) throw currentUserError;
+        if (currentUser.user?.id !== account.user.id) return;
+
+        savedCalcePhotos = photos;
+        savedCalcePhotosUserId = account.user.id;
+        updateSavedCalcePhotoSelectors(
+          photos,
+          photos.length
+            ? "Selecciona datos guardados"
+            : "No tienes datos guardados",
+          photos.length
+          ? "Selecciona un nombre para cargar la foto, las medidas y la paleta."
+          : "Puedes guardar datos nuevos desde Resumen.",
+        );
+        renderSavedCalceProfiles();
+      } catch (error) {
+        savedCalcePhotos = [];
+        savedCalcePhotosUserId = null;
+        updateSavedCalcePhotoSelectors(
+          [],
+          "No se pudieron cargar los datos guardados.",
+          "No se pudieron cargar los datos guardados. Inténtalo nuevamente más tarde.",
+        );
+        renderSavedCalceProfiles();
+        console.error("No se pudieron cargar las fotos guardadas de Tu Calce.", error);
+      }
+    })();
+    const trackedRequest = request.finally(() => {
+      if (savedCalcePhotosLoadPromise === trackedRequest) {
+        savedCalcePhotosLoadPromise = null;
+      }
+    });
+    savedCalcePhotosLoadPromise = trackedRequest;
+    return trackedRequest;
+  };
+  profileSavedProfilesButton?.addEventListener("click", async () => {
+    profileMenu?.removeAttribute("open");
+    savedCalceProfilesList?.replaceChildren();
+    if (savedCalceProfilesStatus) {
+      savedCalceProfilesStatus.textContent = "Cargando tus perfiles guardados…";
+    }
+    savedCalceProfilesDialog?.showModal();
+    await loadSavedCalcePhotos();
+    renderSavedCalceProfiles();
+  });
+  savedCalceProfilesCloseButton?.addEventListener("click", () => {
+    savedCalceProfilesDialog?.close();
+  });
+  savedCalceProfilesDialog?.addEventListener("click", event => {
+    if (event.target === savedCalceProfilesDialog) {
+      savedCalceProfilesDialog.close();
+    }
+  });
+  const saveNamedCalcePhoto = async () => {
+    const photoName = calcePhotoNameInput?.value.trim() || "";
+    if (!photoName || Array.from(photoName).length > 80) {
+      throw new Error("Escribe un nombre de hasta 80 caracteres.");
+    }
+    if (!(selectedPhoto instanceof Blob) || !selectedPhoto.type.startsWith("image/")) {
+      throw new Error("Selecciona una foto antes de guardarla.");
+    }
+    if (selectedPhoto.size > maxRememberedPhotoSize) {
+      throw new Error("La foto debe tener un tamaño máximo de 10 MB.");
+    }
+    if (!isValidCalcePalette(currentPalette)) {
+      throw new Error("Analiza la foto para guardar sus colores recomendados.");
+    }
+    const account = await getCalcePhotosAccount();
+    if (!account) {
+      throw new Error("Inicia sesión para guardar fotos en tu cuenta.");
+    }
+    const { data: existingPhotos, error: existingPhotosError } =
+      await account.client
+        .from("user_calce_photos")
+        .select("photo_name")
+        .eq("user_id", account.user.id);
+    if (existingPhotosError) throw existingPhotosError;
+    if (!Array.isArray(existingPhotos)) {
+      throw new Error("No se pudieron verificar los nombres guardados.");
+    }
+    const normalizedPhotoName = normalizeCalcePhotoName(photoName);
+    if (existingPhotos.some(photo => (
+      typeof photo?.photo_name === "string"
+      && normalizeCalcePhotoName(photo.photo_name) === normalizedPhotoName
+    ))) {
+      throw new Error("Ya existe un dato guardado con ese nombre. Elige otro.");
+    }
+    const measures = Object.fromEntries(["bust", "waist", "hip"].map(key => {
+      const field = wizardForm?.querySelector(`.measurement-input[name="${key}"]`);
+      if (!field?.value.trim()) return [key, null];
+      const value = Number(field.value);
+      if (!Number.isFinite(value) || !field.checkValidity()) {
+        throw new Error("Revisa las medidas antes de guardar la foto.");
+      }
+      return [key, value];
+    }));
+    const photoPath = (
+      `${account.user.id}/calce-photos/${window.crypto.randomUUID()}`
+    );
+    const { error: uploadError } = await account.client.storage
+      .from(calcePhotoBucket)
+      .upload(photoPath, selectedPhoto, {
+        cacheControl: "3600",
+        contentType: selectedPhoto.type,
+        upsert: false,
+      });
+    if (uploadError) throw uploadError;
+
+    try {
+      const { data: currentUser, error: currentUserError } =
+        await account.client.auth.getUser();
+      if (currentUserError) throw currentUserError;
+      if (currentUser.user?.id !== account.user.id) {
+        throw new Error("La sesión cambió antes de guardar la foto.");
+      }
+      const { error } = await account.client.from("user_calce_photos").insert({
+        user_id: account.user.id,
+        photo_name: photoName,
+        photo_path: photoPath,
+        bust: measures.bust,
+        waist: measures.waist,
+        hip: measures.hip,
+        color_palette: currentPalette,
+      });
+      if (error) throw error;
+    } catch (error) {
+      try {
+        const { error: cleanupError } = await account.client.storage
+          .from(calcePhotoBucket)
+          .remove([photoPath]);
+        if (cleanupError) throw cleanupError;
+      } catch (cleanupError) {
+        console.error("No se pudo limpiar la foto que no se registró.", cleanupError);
+        throw new Error(
+          `${error.message} Además, no se pudo eliminar el archivo subido: ${cleanupError.message}`,
+        );
+      }
+      if (error?.code === "23505") {
+        throw new Error("Ya existe un dato guardado con ese nombre. Elige otro.");
+      }
+      throw error;
+    }
+
+    calcePhotoSaveStatus.textContent = "Foto guardada en tu cuenta.";
+    await loadSavedCalcePhotos(true);
+  };
+  openCalceSaveDialogButton?.addEventListener("click", () => {
+    resetCalcePhotoSaveForm();
+    calceSaveDialog?.showModal();
+    calcePhotoNameInput?.focus();
+  });
+  wizard.querySelector("[data-calce-save-close]")
+    ?.addEventListener("click", () => calceSaveDialog?.close());
+  wizard.querySelector("[data-calce-save-cancel]")
+    ?.addEventListener("click", () => calceSaveDialog?.close());
+  calceSaveDialog?.addEventListener("click", event => {
+    if (event.target === calceSaveDialog) calceSaveDialog.close();
+  });
+  calceSaveForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (saveCalcePhotoButton.disabled) return;
+    saveCalcePhotoButton.disabled = true;
+    if (calcePhotoSaveStatus) {
+      calcePhotoSaveStatus.textContent = "Guardando datos…";
+    }
+    try {
+      await saveNamedCalcePhoto();
+      calcePhotoSaveSucceeded = true;
+      if (calcePhotoSaveStatus) {
+        calcePhotoSaveStatus.textContent = "Datos guardados correctamente.";
+      }
+    } catch (error) {
+      if (calcePhotoSaveStatus) {
+        calcePhotoSaveStatus.textContent =
+          `No se pudieron guardar los datos: ${error.message}`;
+      }
+      console.error("No se pudieron guardar los datos de Tu Calce.", error);
+    } finally {
+      if (!calcePhotoSaveSucceeded) {
+        saveCalcePhotoButton.disabled = false;
+      }
+    }
+  });
+  calcePhotoNameInput?.addEventListener("input", () => {
+    if (calcePhotoSaveStatus) calcePhotoSaveStatus.textContent = "";
+  });
+  savedCalcePhotosSelect?.addEventListener("change", async () => {
+    const photo = savedCalcePhotos.find(
+      item => item.id === savedCalcePhotosSelect.value,
+    );
+    if (!photo) {
+      savedCalcePhotoTooltip.replaceChildren();
+      hideSavedCalcePhotoTooltip(savedCalcePhotosSelect);
+      if (tryOnSavedCalcePhotosSelect) {
+        tryOnSavedCalcePhotosSelect.value = "";
+        syncSavedCalcePhotoPicker(tryOnSavedCalcePhotosSelect);
+        if (tryOnSavedCalcePhotoTooltip) {
+          tryOnSavedCalcePhotoTooltip.replaceChildren();
+          hideSavedCalcePhotoTooltip(tryOnSavedCalcePhotosSelect);
+        }
+      }
+      return;
+    }
+
+    savedCalcePhotoTooltip.replaceChildren(
+      ...renderSavedCalcePhotoTooltip(photo),
+    );
+    savedCalcePhotoTooltip.hidden = false;
+    savedCalcePhotosSelect.disabled = true;
+    savedCalcePhotosStatus.textContent = `Cargando “${photo.photo_name}”…`;
+    if (tryOnSavedCalcePhotosSelect) {
+      tryOnSavedCalcePhotosSelect.value = photo.id;
+      tryOnSavedCalcePhotosSelect.disabled = true;
+      syncSavedCalcePhotoPicker(tryOnSavedCalcePhotosSelect);
+    }
+    if (tryOnSavedCalcePhotoTooltip) {
+      tryOnSavedCalcePhotoTooltip.replaceChildren(
+        ...renderSavedCalcePhotoTooltip(photo),
+      );
+      tryOnSavedCalcePhotoTooltip.hidden = false;
+    }
+    if (tryOnSavedCalcePhotosStatus) {
+      tryOnSavedCalcePhotosStatus.textContent =
+        `Cargando “${photo.photo_name}”…`;
+    }
+    try {
+      const account = await getCalcePhotosAccount();
+      if (!account || account.user.id !== savedCalcePhotosUserId) {
+        throw new Error("Inicia sesión para usar tus fotos guardadas.");
+      }
+      const { data: photoBlob, error } = await account.client.storage
+        .from(calcePhotoBucket)
+        .download(photo.photo_path);
+      if (error) throw error;
+      if (!(photoBlob instanceof Blob)) {
+        throw new Error("El archivo guardado no es una imagen válida.");
+      }
+
+      const file = new File([photoBlob], `tu-calce-${photo.id}`, {
+        type: photoBlob.type || "image/jpeg",
+        lastModified: Date.now(),
+      });
+      showSelectedPhoto(file, true, false, true);
+      resetCalcePhotoSaveForm();
+      ["bust", "waist", "hip"].forEach(key => {
+        const field = wizardForm?.querySelector(`.measurement-input[name="${key}"]`);
+        if (field) {
+          field.value = photo[key] === null ? "" : String(photo[key]);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
+      applyAnalysis(photo.color_palette);
+      changedWizardSteps.delete(1);
+      changedWizardSteps.delete(2);
+      savedCalcePhotosStatus.textContent = "";
+      if (tryOnSavedCalcePhotosStatus) {
+        tryOnSavedCalcePhotosStatus.textContent = "";
+      }
+    } catch (error) {
+      savedCalcePhotosSelect.value = "";
+      syncSavedCalcePhotoPicker(savedCalcePhotosSelect);
+      hideSavedCalcePhotoTooltip(savedCalcePhotosSelect);
+      savedCalcePhotosStatus.textContent =
+        `No se pudo cargar “${photo.photo_name}”: ${error.message}`;
+      if (tryOnSavedCalcePhotosSelect) {
+        tryOnSavedCalcePhotosSelect.value = "";
+        syncSavedCalcePhotoPicker(tryOnSavedCalcePhotosSelect);
+      }
+      if (tryOnSavedCalcePhotoTooltip) {
+        tryOnSavedCalcePhotoTooltip.replaceChildren();
+        hideSavedCalcePhotoTooltip(tryOnSavedCalcePhotosSelect);
+      }
+      if (tryOnSavedCalcePhotosStatus) {
+        tryOnSavedCalcePhotosStatus.textContent =
+          `No se pudo cargar “${photo.photo_name}”: ${error.message}`;
+      }
+      console.error("No se pudo cargar una foto guardada de Tu Calce.", error);
+    } finally {
+      savedCalcePhotosSelect.disabled = false;
+      if (tryOnSavedCalcePhotosSelect) {
+        tryOnSavedCalcePhotosSelect.disabled = savedCalcePhotos.length === 0;
+      }
+    }
+  });
+  tryOnSavedCalcePhotosSelect?.addEventListener("change", () => {
+    if (!savedCalcePhotosSelect) return;
+    if (savedCalcePhotos.some(photo => photo.id === tryOnSavedCalcePhotosSelect.value)) {
+      tryOnPhotoSelectionMade = true;
+    }
+    savedCalcePhotosSelect.value = tryOnSavedCalcePhotosSelect.value;
+    savedCalcePhotosSelect.dispatchEvent(
+      new Event("change", { bubbles: true }),
+    );
+  });
+  window.addEventListener("calce:protected-page-visible", event => {
+    if (["home", "try-on"].includes(event.detail?.view)) {
+      void loadSavedCalcePhotos(true);
+    }
+  });
+  window.addEventListener("matices:clear-account-data", () => {
+    savedCalcePhotos = [];
+    savedCalcePhotosUserId = null;
+    savedCalceProfilesDialog?.close();
+    savedCalceProfilesList?.replaceChildren();
+    if (savedCalceProfilesStatus) {
+      savedCalceProfilesStatus.textContent =
+        "Inicia sesión para ver tus perfiles guardados.";
+    }
+    updateSavedCalcePhotoSelectors(
+      [],
+      "Inicia sesión para ver los datos guardados.",
+      "Inicia sesión para ver tus fotos guardadas.",
+    );
+  });
 
   const analyzeSelectedImage = () => new Promise(resolve => {
     const file = selectedPhoto;
@@ -5075,7 +7688,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
           }
 
           applyAnalysis(palette);
-          setStatus("Análisis listo. Revisa el resumen de paleta y medidas.");
+          setStatus("");
           resolve(true);
         } catch (error) {
           setStatus("No se pudo analizar la foto. Intenta con otra imagen.");
@@ -5102,7 +7715,134 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     stopCamera();
     showSelectedPhoto(file);
   });
+  let photoDragDepth = 0;
+  const isDraggedFile = event => (
+    Array.from(event.dataTransfer?.types || []).includes("Files")
+  );
+  const clearPhotoDragState = () => {
+    photoDragDepth = 0;
+    photoDropZone?.classList.remove("is-drag-over");
+  };
+  photoDropZone?.addEventListener("dragenter", event => {
+    if (!isDraggedFile(event)) return;
+    event.preventDefault();
+    photoDragDepth += 1;
+    photoDropZone.classList.add("is-drag-over");
+  });
+  photoDropZone?.addEventListener("dragover", event => {
+    if (!isDraggedFile(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  });
+  photoDropZone?.addEventListener("dragleave", event => {
+    if (!isDraggedFile(event)) return;
+    photoDragDepth = Math.max(0, photoDragDepth - 1);
+    if (photoDragDepth === 0) {
+      photoDropZone.classList.remove("is-drag-over");
+    }
+  });
+  photoDropZone?.addEventListener("drop", event => {
+    if (!isDraggedFile(event)) return;
+    event.preventDefault();
+    clearPhotoDragState();
+    const file = Array.from(event.dataTransfer?.files || [])
+      .find(candidate => candidate.type.startsWith("image/"));
+    if (!file) {
+      setStatus("Arrastra un archivo de imagen válido.");
+      return;
+    }
+    stopCamera();
+    if (fileInput) fileInput.value = "";
+    showSelectedPhoto(file);
+  });
+  const handleTryOnPhotoSelection = event => {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    event.currentTarget.value = "";
+    if (tryOnGalleryPhotoInput) tryOnGalleryPhotoInput.value = "";
+    if (fileInput) fileInput.value = "";
+    stopTryOnCamera();
+    tryOnPhotoSelectionMade = true;
+    showSelectedPhoto(file, true, true, false);
+  };
+  tryOnGalleryPhotoInput?.addEventListener("change", handleTryOnPhotoSelection);
+  tryOnCameraOpenButton?.addEventListener("click", async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      tryOnStatus.textContent =
+        "La cámara requiere un navegador compatible y una conexión segura (HTTPS o localhost). Puedes elegir una foto de tu galería.";
+      return;
+    }
+
+    tryOnCameraOpenButton.disabled = true;
+    tryOnStatus.textContent = "Solicitando permiso para usar la cámara...";
+    try {
+      tryOnCameraStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: "user" },
+      });
+      tryOnCameraVideo.srcObject = tryOnCameraStream;
+      tryOnCameraPanel.hidden = false;
+      tryOnPhotoActions.hidden = true;
+      tryOnPersonEmpty.hidden = true;
+      await tryOnCameraVideo.play();
+      tryOnStatus.textContent = "Encuadra tu rostro y presiona Capturar foto.";
+    } catch (error) {
+      stopTryOnCamera();
+      syncTryOnPhoto();
+      if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
+        tryOnStatus.textContent =
+          "No se concedió permiso para usar la cámara. Autoriza el acceso o elige una foto de tu galería.";
+      } else if (error.name === "NotFoundError" || error.name === "DevicesNotFoundError") {
+        tryOnStatus.textContent =
+          "No se encontró una cámara disponible. Puedes elegir una foto de tu galería.";
+      } else {
+        tryOnStatus.textContent =
+          "No se pudo iniciar la cámara. Revisa los permisos o elige una foto de tu galería.";
+        console.error("No se pudo iniciar la cámara del Probador.", error);
+      }
+    }
+  });
+  tryOnCameraCaptureButton?.addEventListener("click", () => {
+    if (
+      !tryOnCameraStream
+      || !tryOnCameraVideo.videoWidth
+      || !tryOnCameraVideo.videoHeight
+    ) {
+      tryOnStatus.textContent =
+        "La cámara aún no está lista. Espera un momento e inténtalo nuevamente.";
+      return;
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = tryOnCameraVideo.videoWidth;
+    canvas.height = tryOnCameraVideo.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      tryOnStatus.textContent = "No se pudo capturar la foto. Inténtalo nuevamente.";
+      return;
+    }
+    context.translate(canvas.width, 0);
+    context.scale(-1, 1);
+    context.drawImage(tryOnCameraVideo, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(blob => {
+      if (!blob) {
+        tryOnStatus.textContent = "No se pudo guardar la foto capturada. Inténtalo nuevamente.";
+        return;
+      }
+      stopTryOnCamera();
+      tryOnPhotoSelectionMade = true;
+      showSelectedPhoto(new File([blob], "foto-probador.jpg", {
+        type: "image/jpeg",
+      }), true, true, false);
+    }, "image/jpeg", 0.92);
+  });
+  tryOnCameraCancelButton?.addEventListener("click", () => {
+    stopTryOnCamera();
+    syncTryOnPhoto();
+    tryOnStatus.textContent = "";
+  });
   removePhotoButton?.addEventListener("click", removeSelectedPhoto);
+  tryOnRemovePhotoButton?.addEventListener("click", dismissTryOnPhoto);
   cameraButton?.addEventListener("click", async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
       setStatus("La cámara requiere un navegador compatible y una conexión segura (HTTPS o localhost). Puedes elegir una foto del dispositivo.");
@@ -5171,10 +7911,17 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     nextButton.disabled = true;
     const analyzed = await analyzeSelectedImage();
     nextButton.disabled = !selectedPhoto;
-    if (analyzed) showStep(2);
+    if (analyzed) {
+      clearFollowingWizardData(1);
+      showStep(2);
+    }
   });
   wizard.querySelectorAll("[data-wizard-next]").forEach(button => {
     button.addEventListener("click", () => {
+      const sourceStep = Number(
+        button.closest("[data-wizard-panel]")?.dataset.wizardPanel,
+      );
+      clearFollowingWizardData(sourceStep);
       showStep(Number(button.dataset.wizardNext));
     });
   });
@@ -5241,7 +7988,10 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   });
 
   wizardForm?.querySelectorAll(".measurement-input").forEach(field => {
-    field.addEventListener("input", updateSizeSummary);
+    field.addEventListener("input", () => {
+      changedWizardSteps.add(2);
+      updateSizeSummary();
+    });
   });
 
   let preparingWizardSubmission = false;
@@ -5306,22 +8056,24 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
   });
 
-  try {
-    const storedPalette = JSON.parse(sessionStorage.getItem(paletteStorageKey) || "[]");
-    if (
-      Array.isArray(storedPalette)
-      && storedPalette.length > 0
-      && storedPalette.every(item =>
-        typeof item?.hex === "string"
-        && Array.isArray(item.rgb)
-        && item.rgb.length === 3
-        && item.rgb.every(Number.isFinite)
-      )
-    ) {
-      applyAnalysis(storedPalette);
+  if (!isFreshTuCalceEntry) {
+    try {
+      const storedPalette = JSON.parse(sessionStorage.getItem(paletteStorageKey) || "[]");
+      if (
+        Array.isArray(storedPalette)
+        && storedPalette.length > 0
+        && storedPalette.every(item =>
+          typeof item?.hex === "string"
+          && Array.isArray(item.rgb)
+          && item.rgb.length === 3
+          && item.rgb.every(Number.isFinite)
+        )
+      ) {
+        applyAnalysis(storedPalette);
+      }
+    } catch (error) {
+      console.error("No se pudo recuperar la paleta de esta sesión.", error);
     }
-  } catch (error) {
-    console.error("No se pudo recuperar la paleta de esta sesión.", error);
   }
 
   const requestedStep = Number(stepInput?.value);
@@ -5333,22 +8085,39 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   if (new URLSearchParams(window.location.search).get("view") === "account") {
     showAccount();
   }
+  const initialView = new URLSearchParams(window.location.search).get("view");
+  const initialPhotoSessionKey = isFreshTuCalceEntry
+    ? tuCalcePhotoSessionKey
+    : tryOnPhotoSessionKey;
+  const shouldRestoreTryOnPhoto = !isFreshTuCalceEntry && initialView !== "try-on";
   cleanExpiredTryOnPhotos()
-    .then(loadTryOnPhotoForSession)
+    .then(() => (
+      shouldRestoreTryOnPhoto
+        ? loadTryOnPhotoForSession(initialPhotoSessionKey)
+        : null
+    ))
     .then(savedPhoto => {
       if (!savedPhoto?.blob) return;
       if (savedPhoto.expiresAt <= Date.now()) {
-        return removeTryOnPhotoForSession();
+        return removeTryOnPhotoForSession(initialPhotoSessionKey);
       }
       const file = new File([savedPhoto.blob], savedPhoto.name || "foto-de-inicio", {
         type: savedPhoto.type || savedPhoto.blob.type || "image/jpeg",
         lastModified: savedPhoto.lastModified || Date.now(),
       });
-      showSelectedPhoto(file, false, false);
+      showSelectedPhoto(
+        file,
+        false,
+        false,
+        isFreshTuCalceEntry,
+      );
     })
     .catch(error => {
       console.error("No se pudo recuperar la foto para el Probador.", error);
     });
   restoreRememberedPhoto();
-  window.addEventListener("pagehide", stopCamera);
+  window.addEventListener("pagehide", () => {
+    stopCamera();
+    stopTryOnCamera();
+  });
 })();
