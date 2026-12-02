@@ -11,13 +11,16 @@ conserva la guía para foto, medidas y recomendaciones de calce.
 
 ## Flujo integrado
 
-1. Toma una foto con la cámara del dispositivo o selecciona una imagen. Al
-   avanzar, la aplicación analiza sus tonos en el navegador y muestra una paleta
-   recomendada con una explicación orientativa. Si activas **Recuérdame**, la
-   foto se conserva en este navegador; con una sesión iniciada también se guarda
-   en el almacenamiento privado de tu cuenta. Para usar el **Probador** tras ir
-   al catálogo, la foto se restaura desde el almacenamiento temporal de este
+1. Toma una foto con la cámara del dispositivo, selecciona una imagen o
+   arrástrala al área de foto. Al avanzar, la aplicación analiza sus tonos en el
+   navegador y muestra una paleta recomendada con una explicación orientativa.
+   Para usar el **Probador** tras
+   ir al catálogo, la foto se restaura desde el almacenamiento temporal de este
    navegador, donde se conserva por hasta una hora y se elimina al quitarla.
+   En el selector **Datos Guardados**, elige un registro para reutilizarlo y ver
+   su foto, medidas y colores recomendados.
+   En **Resumen** puedes asignar un nombre y elegir si guardar el diagnóstico
+   en tu cuenta para volver a usarlo.
 2. Ingresa busto, cintura y cadera, y elige tu preferencia de calce y las
    prendas que quieres explorar. Las recomendaciones se calculan con tus
    medidas y el calce elegido.
@@ -45,7 +48,8 @@ conserva la guía para foto, medidas y recomendaciones de calce.
 
    El filtro **Tipo de prenda** agrupa las prendas superiores e inferiores y los
    vestidos. Omite las opciones **Ropa interior**, **Ropa de playa** y **Ropa**;
-   esas prendas siguen apareciendo al elegir **Todos los tipos**.
+   esas prendas siguen apareciendo al elegir **Todos los tipos**. Cada opción
+   aplica el mismo criterio de coincidencia por palabras que el buscador.
 
 La paleta es una orientación visual; no filtra prendas por color, porque el
 catálogo no contiene datos de color verificados por producto. Las estimaciones
@@ -75,17 +79,20 @@ usa `localhost` en este equipo o sirve la aplicación mediante HTTPS.
 
 ## API de probador virtual con RapidAPI
 
-El botón **Probador** usa la foto seleccionada en **Inicio** y una prenda del
-catálogo. Solo las cuentas con sesión iniciada pueden generar una prueba. La
+El **Probador** usa la foto seleccionada en **Tu Calce**. También puedes elegir
+un registro desde el selector **Datos Guardados** del Probador para cargar su
+foto, medidas y paleta sin volver a Inicio. Solo las cuentas con sesión iniciada
+pueden generar una prueba. La
 El selector permite elegir **Automático**, **Try on Clothes Pro**, **DataToBiz**,
-**Try-On Diffusion** o **Try on Clothes Refiner**. Automático intenta primero
-Try on Clothes Pro y usa DataToBiz como respaldo. Try-On Diffusion funciona
-independientemente con una sola prenda y envía los archivos al endpoint
-`/try-on-file`. DataToBiz también funciona de forma independiente, pero admite
-solo una prenda superior individual. Al elegir cualquiera de esos proveedores
-directos, no se llama a los demás.
+**Try-On Diffusion**, **Try on Clothes Refiner**, **Virtual Try On 4** o
+**Clothing Try-On API**. Automático prueba de arriba hacia abajo los proveedores
+configurados que sean compatibles con las prendas, y continúa con el siguiente
+si uno falla. Try-On Diffusion funciona con una sola prenda y envía los archivos
+al endpoint `/try-on-file`. DataToBiz admite solo una prenda superior individual.
+Al elegir un proveedor directo, no se intenta otro proveedor.
 
-En **Probador**, las prendas seleccionadas en **Catálogo** aparecen en el listado
+**Probador** tiene dos pestañas. **Tienda** conserva el flujo de prendas
+seleccionadas en **Catálogo**, que aparecen en el listado
 sin casillas ni botón de confirmación. Al pasar el puntero o el foco por una
 prenda, se muestra su imagen de referencia. El total del listado aparece abajo
 a la derecha. **Ir a Carrito** se habilita cuando hay prendas en el Probador y
@@ -101,6 +108,30 @@ Después de confirmar, las casillas de selección del **Catálogo** para el
 Probador se desmarcan; las prendas agregadas permanecen en el carrito.
 Las categorías que los proveedores no admiten se muestran por separado y no
 pueden seleccionarse para generar una prueba virtual.
+Usa **Guardar conjunto** para nombrar la selección actual y asignarla a una
+carpeta. En **Mis conjuntos** puedes crear carpetas, filtrar por ellas, volver
+a cargar conjuntos o eliminarlos. Los conjuntos y carpetas se conservan en el
+almacenamiento local de este navegador.
+
+En **Mis Prendas**, toma una foto de una prenda propia o elígela de tu galería,
+indica si es superior, inferior o vestido y usa **Guardar en Mis Prendas** para
+archivarla en este navegador. Al guardarla, la vista previa se limpia para que
+puedas cargar otra imagen. Las prendas quedan agrupadas por categoría y
+puedes probarlas con **↻** o eliminarlas con **-** desde la biblioteca. Si una
+prenda forma parte de conjuntos guardados, se solicitará confirmación para
+eliminar también esos conjuntos. En **Mis prendas guardadas**, enfoca o pasa el
+cursor sobre el nombre de una prenda para ver su imagen.
+En **Crear conjunto**, selecciona varias prendas guardadas desde los grupos
+**Prenda Superior**, **Prenda Inferior** y **Prenda Completa**; enfoca o pasa el
+cursor por una opción para ver su imagen. Los conjuntos aparecen en **Mis
+conjuntos**. Puedes crear una carpeta nueva desde la opción
+**+ Crear carpeta** del selector **Carpeta**. El botón **Probar esta prenda**
+carga una prenda guardada para probarla individualmente con la misma foto
+personal seleccionada en **Tu Calce**. Cambiar la foto temporal de **Tienda**
+no modifica la foto utilizada en **Mis Prendas**. Esta opción requiere iniciar
+sesión y configurar
+`RAPIDAPI_KEY`; la imagen personal y la de la prenda se envían a Try on Clothes
+Pro para generar el resultado.
 
 Clothes Refiner es una etapa de mejora, no un generador independiente: primero
 solicita una imagen preliminar a Try on Clothes Pro y después la envía junto con
@@ -171,6 +202,8 @@ de usuario abre directamente cada sección. Las direcciones se guardan en la tab
 `user_addresses` de Supabase y RLS limita la lectura y modificación a su propietario.
 Las medidas guardadas en el perfil
 se sincronizan con Tu Calce. El teléfono se guarda como `+56 9 XXXX XXXX`.
+Las fotos con nombre y sus medidas y paletas se guardan en `user_calce_photos`;
+puedes volver a seleccionarlas desde el inicio de **Tu Calce**.
 **Forma de Pago** permite añadir y eliminar tarjetas de demostración, detectar su
 marca y elegir una predeterminada. El formulario da formato al número de 16
 dígitos y al vencimiento `MM/AA`; no ingreses datos reales. El número completo,
@@ -180,19 +213,20 @@ nombre. En el almacenamiento local de este navegador, separado por cuenta, solo 
 conservan esos datos y cuál tarjeta es la predeterminada; no se sincronizan con
 Supabase ni procesan pagos. Las direcciones se guardan solo desde **Mi Perfil →
 Dirección**; los datos introducidos únicamente en el checkout no se guardan.
-La compra real se completa directamente en la tienda de cada prenda.
-Al activar **Recuérdame** en el paso de la foto con una sesión iniciada, la foto
-y la paleta se guardan en la cuenta. Las fotos de perfil y de Tu Calce se guardan
-en un bucket privado de Supabase Storage, con acceso limitado a la persona
-propietaria; se admiten fotos JPEG, PNG, WebP, GIF o AVIF de hasta 10 MB. Sin
-sesión, Tu Calce y el Probador ocultan su contenido, solicitan iniciar sesión y
-conservan el destino solicitado.
+La compra real se completa directamente en la tienda de cada prenda. En
+**Resumen**, el botón **Guardar** abre un cuadro para nombrar y conservar una
+foto con medidas y paleta, que podrás volver a seleccionar en Tu Calce. Los
+archivos se guardan en un bucket privado de Supabase Storage, con acceso
+limitado a su propietaria; se
+admiten fotos JPEG, PNG, WebP, GIF o AVIF de hasta 10 MB. Sin sesión, Tu Calce
+y el Probador ocultan su contenido, solicitan iniciar sesión y conservan el
+destino solicitado.
 
 1. En el panel SQL de Supabase, ejecuta [`supabase/schema.sql`](./supabase/schema.sql).
-   El esquema actualiza las tablas de perfiles y direcciones, sincroniza el correo
-   desde Auth, crea el bucket privado y limita mediante RLS el acceso a cada perfil,
-   dirección y foto. Si ya ejecutaste una versión anterior, vuelve a ejecutar el
-   archivo completo.
+   El esquema actualiza las tablas de perfiles y direcciones, crea la tabla de fotos
+   guardadas, sincroniza el correo desde Auth, crea el bucket privado y limita
+   mediante RLS el acceso a cada perfil, dirección y foto. Si ya ejecutaste una
+   versión anterior, vuelve a ejecutar el archivo completo.
 2. En la configuración API del proyecto, copia la **publishable key** (o la
    antigua clave `anon`). No uses la clave `service_role`.
 3. Copia `.env.example` como `.env` en la raíz del proyecto y pega allí la
@@ -213,10 +247,9 @@ conservan el destino solicitado.
    confirmar el correo, revisa el mensaje de confirmación antes de iniciar
    sesión. En el inicio de sesión, **Recuérdame** conserva la sesión entre
    visitas; si lo dejas desmarcado, la sesión termina al cerrar la pestaña.
-   Activa **Recordar medidas en mi cuenta** para sincronizar medidas y paleta.
-   **Recordar foto en mi cuenta** guarda una copia privada de la foto;
-   desactivar la opción o eliminar la foto también la borra de Supabase. En
-   **Mi Perfil**, usa las pestañas **Datos de Cuenta** y **Forma de Pago**. La
+   En **Resumen**, usa **Guardar** para nombrar y conservar la foto,
+   sus medidas y su paleta. En **Mi Perfil**, usa las pestañas
+   **Datos de Cuenta** y **Forma de Pago**. La
    primera guarda tus datos y medidas; la segunda administra métodos de
    demostración local en el navegador, disponibles en el checkout de prueba,
    que no procesa cargos.
