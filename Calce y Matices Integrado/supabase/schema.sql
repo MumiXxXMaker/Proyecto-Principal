@@ -198,57 +198,6 @@ create policy "Users can delete their own shipping addresses"
   on public.user_addresses for delete to authenticated
   using ((select auth.uid()) = user_id);
 
-create table if not exists public.user_calce_photos (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users (id) on delete cascade,
-  photo_name text not null
-    check (char_length(btrim(photo_name)) between 1 and 80),
-  photo_path text not null unique
-    check (photo_path like user_id::text || '/calce-photos/%'),
-  bust numeric check (bust is null or bust between 40 and 200),
-  waist numeric check (waist is null or waist between 40 and 180),
-  hip numeric check (hip is null or hip between 40 and 200),
-  color_palette jsonb not null default '[]'::jsonb
-    check (jsonb_typeof(color_palette) = 'array'),
-  created_at timestamptz not null default now()
-);
-
-create index if not exists user_calce_photos_user_id_created_at_idx
-  on public.user_calce_photos (user_id, created_at desc);
-
-create unique index if not exists user_calce_photos_user_name_unique_idx
-  on public.user_calce_photos (user_id, lower(btrim(photo_name)));
-
-alter table public.user_calce_photos enable row level security;
-
-revoke all on public.user_calce_photos from anon;
-grant select, insert, update, delete on public.user_calce_photos to authenticated;
-
-drop policy if exists "Users can read their own Calce photos"
-  on public.user_calce_photos;
-create policy "Users can read their own Calce photos"
-  on public.user_calce_photos for select to authenticated
-  using ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can insert their own Calce photos"
-  on public.user_calce_photos;
-create policy "Users can insert their own Calce photos"
-  on public.user_calce_photos for insert to authenticated
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can update their own Calce photos"
-  on public.user_calce_photos;
-create policy "Users can update their own Calce photos"
-  on public.user_calce_photos for update to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can delete their own Calce photos"
-  on public.user_calce_photos;
-create policy "Users can delete their own Calce photos"
-  on public.user_calce_photos for delete to authenticated
-  using ((select auth.uid()) = user_id);
-
 insert into storage.buckets (
   id,
   name,
