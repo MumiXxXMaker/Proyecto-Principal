@@ -1,6 +1,8 @@
 import base64
 import binascii
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
+from heapq import heappop, heappush
 from html import escape
 from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,7 +16,9 @@ import json
 from math import isfinite
 import os
 import re
+import socket
 from statistics import median
+import struct
 import subprocess
 import sys
 import time
@@ -41,6 +45,28 @@ from prendas import (
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIRECTORY = Path(__file__).resolve().parent
+
+
+@lru_cache(maxsize=16)
+def _cached_static_asset(
+    path: str,
+    modified_ns: int,
+    size: int,
+) -> bytes:
+    return Path(path).read_bytes()
+
+
+@lru_cache(maxsize=16)
+def _cached_gzip_static_asset(
+    path: str,
+    modified_ns: int,
+    size: int,
+) -> bytes:
+    return gzip.compress(
+        _cached_static_asset(path, modified_ns, size),
+        compresslevel=5,
+        mtime=0,
+    )
 
 
 def _load_environment_file(
@@ -81,6 +107,18 @@ SUPABASE_URL = os.environ.get(
     "SUPABASE_URL", "https://twhszjxhmimqlzthlbgy.supabase.co"
 ).rstrip("/")
 SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+CLAMAV_HOST = os.environ.get("CLAMAV_HOST", "").strip()
+try:
+    CLAMAV_PORT = int(os.environ.get("CLAMAV_PORT", "3310"))
+except ValueError as error:
+    raise RuntimeError("CLAMAV_PORT debe ser un puerto válido.") from error
+if not 1 <= CLAMAV_PORT <= 65535:
+    raise RuntimeError("CLAMAV_PORT debe ser un puerto válido.")
+CLAMAV_REQUIRED_VALUE = os.environ.get("CLAMAV_REQUIRED", "false").strip().lower()
+if CLAMAV_REQUIRED_VALUE not in {"true", "false"}:
+    raise RuntimeError("CLAMAV_REQUIRED debe ser true o false.")
+CLAMAV_REQUIRED = CLAMAV_REQUIRED_VALUE == "true"
 RAPIDAPI_KEY = os.environ.get("RAPIDAPI_KEY", "").strip()
 RAPIDAPI_DIFFUSION_KEY = (
     os.environ.get("RAPIDAPI_DIFFUSION_KEY", "").strip() or RAPIDAPI_KEY
@@ -131,9 +169,11 @@ MAX_CATALOG_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_RAPIDAPI_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_RAPIDAPI_RESPONSE_BYTES = 1024 * 1024
 MAX_DATATOBIZ_RESPONSE_BYTES = 20 * 1024 * 1024
+MAX_PRIVATE_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_PRIVATE_IMAGE_PIXELS = 30_000_000
+PRIVATE_IMAGE_BUCKET = "user-profile-photos"
 RAPIDAPI_EARLY_POLL_INTERVALS_SECONDS = (1, 2, 2)
 RAPIDAPI_POLL_INTERVAL_SECONDS = 5
-RAPIDAPI_TASK_TIMEOUT_SECONDS = 540
 
 
 class TryOnProvidersError(Exception):
@@ -362,6 +402,10 @@ VTON_LOWER_BODY_TYPES = frozenset(
         "Pantalón",
         "Shorts",
     )
+)
+BUDGET_OUTFIT_EXCLUDED_UPPER_TYPES = frozenset(
+    _normalize_search_text(value)
+    for value in ("Accesorio", "Enterito", "Pijama")
 )
 EXCLUDED_CATALOG_FILTER_TYPES = frozenset(
     _normalize_search_text(value)
@@ -767,7 +811,7 @@ def _catalog_product_card(
         else "partial"
     )
     fit_badge_markup = (
-        f'<span class="catalog-fit-badge {escape(fit_badge_class, quote=True)}">'
+        f'<span class="catalog-fit-badge {escape(fit_badge_class, quote=True)}" hidden>'
         f'{escape(fit_badge_label)}</span>'
         if fit_badge_label
         else ""
@@ -952,7 +996,7 @@ def _catalog_measurement_prompt(
         f'value="{escape(query[name], quote=True)}">'
         for name in (
             "search", "sort", "type", "size", "store", "brand", "min_price",
-            "max_price",
+            "max_price", "budget", "budget_format",
         )
         if query.get(name)
     )
@@ -1018,6 +1062,10 @@ def _garment_catalog(
     page_number = catalog_data["page"] + 1
     page_count = catalog_data["pages"]
     visibility = "" if visible else " hidden"
+    budget_outfits = catalog_data["item_unit"] == "sets"
+    budget_outfit_class = " showing-budget-outfits" if budget_outfits else ""
+    item_count_label = "conjuntos" if budget_outfits else "prendas"
+    apply_count_label = "conjuntos" if budget_outfits else "productos"
     search_term = query.get("search", "").strip()
     heading_class = "page-title catalog-heading-title"
     if search_term:
@@ -1029,7 +1077,8 @@ def _garment_catalog(
     )
     measurement_prompt = _catalog_measurement_prompt(perfil, preferencia, query)
     return (
-        '<section class="garment-catalog" id="garment-catalog" data-garment-catalog '
+        f'<section class="garment-catalog{budget_outfit_class}" '
+        'id="garment-catalog" data-garment-catalog '
         f'data-catalog-page-index="{catalog_data["page"]}" '
         f'aria-labelledby="garment-catalog-title"{visibility}>'
         '<div class="catalog-shell">'
@@ -1054,7 +1103,7 @@ def _garment_catalog(
         f'{sort_options}</select></label></div>'
         '</div>'
         '<div class="catalog-view-bar"><span class="catalog-view-count">'
-        f'{catalog_data["total"]} prendas</span>'
+        f'{catalog_data["total"]} {item_count_label}</span>'
         '<div class="catalog-view-controls" role="group" aria-label="Vista de productos">'
         '<span>Vista</span>'
         '<button type="button" data-catalog-view="5" aria-label="Vista de cinco columnas" '
@@ -1086,7 +1135,8 @@ def _garment_catalog(
         '<details class="catalog-filter-section"><summary>Tienda</summary>'
         '<label class="catalog-filter-field"><span>Tienda</span><select data-catalog-store-filter>'
         f'{store_options}</select></label></details>'
-        '<details class="catalog-filter-section" open><summary>Tipo de prenda</summary>'
+        '<details class="catalog-filter-section" data-catalog-type-filter-section>'
+        '<summary>Tipo de prenda</summary>'
         '<label class="catalog-filter-field"><span>Tipo</span><select data-catalog-type-filter>'
         f'{type_options}</select></label></details>'
         '<details class="catalog-filter-section"><summary>Talla</summary>'
@@ -1101,11 +1151,26 @@ def _garment_catalog(
         f'data-catalog-min-price value="{escape(query.get("min_price", ""), quote=True)}"></label>'
         '<label>Hasta<input type="number" min="0" step="1" '
         f'data-catalog-max-price value="{escape(query.get("max_price", ""), quote=True)}"></label>'
-        '</fieldset></details></div></div></aside>'
+        '</fieldset></details>'
+        '<details class="catalog-filter-section"><summary>Presupuesto</summary>'
+        '<div class="catalog-budget-fields">'
+        '<label class="catalog-filter-field"><span>Presupuesto total (CLP)</span>'
+        '<input type="number" min="0" max="1000000000" step="1" '
+        'inputmode="numeric" placeholder="Ej.: 50000" data-catalog-budget '
+        f'value="{escape(query.get("budget", ""), quote=True)}"></label>'
+        '<label class="catalog-filter-field"><span>Mostrar como</span>'
+        '<select data-catalog-budget-format>'
+        f'{_option("individual", "Prendas individuales", query.get("budget_format", "individual"))}'
+        f'{_option("outfits", "Conjuntos (superior + inferior)", query.get("budget_format", "individual"))}'
+        '</select></label>'
+        '<p class="catalog-budget-note">Los conjuntos combinan una prenda superior '
+        'y una inferior, y se ordenan por precio total. El despacho no está incluido.</p>'
+        '</div></details></div></div></aside>'
         '<footer class="catalog-filter-dialog-footer"><button type="button" '
         'data-catalog-apply-filters '
-        f'data-catalog-total="{catalog_data["total"]}">'
-        f'Mostrar {catalog_data["total"]} productos</button></footer>'
+        f'data-catalog-total="{catalog_data["total"]}" '
+        f'data-catalog-item-unit="{catalog_data["item_unit"]}">'
+        f'Mostrar {catalog_data["total"]} {apply_count_label}</button></footer>'
         '</div></dialog>'
         f'<div class="catalog-grid" data-catalog-items '
         f'data-catalog-page-size="{CATALOG_PAGE_SIZE}" data-view="5">'
@@ -1354,8 +1419,8 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<button class="matices-button" type="button" '
         'data-vton-save-outfit disabled>Guardar conjunto</button>'
         '<button class="matices-button" type="button" '
-        'data-vton-open-saved-outfits>Mis conjuntos '
-        '(<span data-vton-saved-outfit-count>0</span>)</button>'
+        'data-vton-open-saved-outfits="store">Mis conjuntos '
+        '(<span data-vton-saved-outfit-count="store">0</span>)</button>'
         '</div>'
         '<a class="matices-button matices-button-primary try-on-go-cart" '
         'href="/?view=cart" data-vton-open-cart-choice aria-haspopup="dialog" '
@@ -1549,8 +1614,11 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<button class="matices-button matices-button-primary" type="button" '
         'data-vton-custom-generate disabled>Probar mi prenda</button>'
         '<button class="matices-button" type="button" '
-        'data-vton-open-saved-outfits>Mis conjuntos '
-        '(<span data-vton-saved-outfit-count>0</span>)</button>'
+        'data-vton-closet-outfit-open aria-haspopup="dialog" '
+        'aria-controls="vton-closet-outfit-dialog">Crear conjunto</button>'
+        '<button class="matices-button" type="button" '
+        'data-vton-open-saved-outfits="closet">Mis conjuntos '
+        '(<span data-vton-saved-outfit-count="closet">0</span>)</button>'
         '</div>'
         '<label class="try-on-provider-label" for="vton-closet-provider">'
         'Proveedor de prueba'
@@ -1565,7 +1633,8 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '</select>'
         '</label>'
         '<p class="try-on-provider-hint" data-vton-closet-provider-help>'
-        'Prueba en orden los proveedores configurados y compatibles con tu prenda.</p>'
+        'Para probar dos prendas juntas, usa Automático, Try on Clothes Pro o '
+        'Clothes Refiner.</p>'
         '<label class="try-on-provider-label" data-vton-closet-gender-field hidden>'
         'Género para Clothes Refiner'
         '<select data-vton-closet-gender>'
@@ -1574,8 +1643,9 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '</select>'
         '</label>'
         '<p class="try-on-status" data-vton-custom-status role="status" '
-        'aria-live="polite">Selecciona una prenda y asegúrate de haber elegido tu foto '
-        'personal en Tu Calce.</p>'
+        'aria-live="polite">Usa + para seleccionar una prenda superior y una inferior; '
+        'luego pulsa Probar mi prenda. Asegúrate de haber elegido tu foto personal '
+        'en Tu Calce.</p>'
         '</div>'
         '<section class="try-on-closet-management" aria-label="Administrar prendas y conjuntos">'
         '<section class="try-on-closet-library" aria-labelledby="closet-library-title">'
@@ -1593,11 +1663,19 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<h3 id="closet-full-title">Prenda Completa</h3>'
         '<div class="closet-garment-list" data-vton-saved-garments="dresses">'
         '<p>Aún no has guardado prendas completas.</p></div></section>'
-        '</div></section>'
-        '<section class="try-on-closet-outfit-builder" '
+        '</div></section></section>'
+        '<dialog class="try-on-cart-choice-dialog closet-outfit-dialog" '
+        'id="vton-closet-outfit-dialog" data-vton-closet-outfit-dialog '
         'aria-labelledby="closet-outfit-builder-title">'
-        '<h2 id="closet-outfit-builder-title">Crear conjunto</h2>'
         '<form class="closet-outfit-form" data-vton-closet-outfit-form>'
+        '<header class="try-on-cart-choice-header">'
+        '<div><span class="eyebrow">Mis Prendas</span>'
+        '<h2 id="closet-outfit-builder-title">Crear conjunto</h2>'
+        '<p>Elige una prenda superior y una inferior para probarlas juntas, '
+        'o guarda tu selección como conjunto.</p></div>'
+        '<button class="try-on-cart-choice-close" type="button" '
+        'data-vton-closet-outfit-close aria-label="Cerrar">×</button>'
+        '</header>'
         '<label class="saved-outfit-name-field" for="vton-closet-outfit-name">'
         'Nombre del conjunto'
         '<input id="vton-closet-outfit-name" name="name" type="text" '
@@ -1625,6 +1703,8 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         'data-vton-closet-outfit-options="dresses"></div></section>'
         '</div>'
         '</fieldset>'
+        '<p class="try-on-selection-hint">Para probar la combinación, '
+        'selecciona exactamente una prenda superior y una inferior.</p>'
         '<div class="saved-outfit-fields">'
         '<label class="saved-outfit-name-field" for="vton-closet-outfit-occasion">'
         'Ocasión'
@@ -1652,13 +1732,130 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '</div>'
         '<p class="try-on-cart-choice-status" data-vton-closet-outfit-status '
         'role="status" aria-live="polite"></p>'
+        '<footer class="try-on-cart-choice-footer saved-outfit-form-actions">'
+        '<button class="matices-button" type="button" '
+        'data-vton-closet-outfit-cancel>Cancelar</button>'
+        '<button class="matices-button" type="button" '
+        'data-vton-closet-outfit-try-on disabled>Probar conjunto</button>'
         '<button class="matices-button matices-button-primary" type="submit" '
         'data-vton-closet-outfit-save disabled>Guardar conjunto</button>'
-        '</form></section></section>'
+        '</footer></form></dialog>'
         '</section>'
         + saved_outfit_dialogs
         + '</section>'
     )
+
+
+def _catalog_budget_outfit_card(
+    upper_product: ProductoVestua,
+    lower_product: ProductoVestua,
+    total_price: int,
+    index: int,
+) -> str:
+    pieces = []
+    for label, product in (
+        ("Superior", upper_product),
+        ("Inferior", lower_product),
+    ):
+        store = CATALOG_STORES_BY_URL.get(product.url, "Vestua")
+        image_url = CATALOG_IMAGES_BY_URL.get(product.url, "")
+        pieces.append(
+            '<article class="catalog-budget-piece">'
+            f'<a href="{escape(product.url, quote=True)}" target="_blank" '
+            'rel="noopener noreferrer">'
+            f'<img src="{escape(image_url, quote=True)}" '
+            f'alt="Imagen de {escape(product.titulo, quote=True)}" loading="lazy" '
+            'referrerpolicy="no-referrer"></a>'
+            f'<span>{label} · {escape(store)} · {escape(product.marca)}</span>'
+            f'<h4>{escape(product.titulo)}</h4>'
+            f'<strong>{_format_price(product.precio_clp)}</strong>'
+            f'<a class="catalog-budget-piece-link" '
+            f'href="{escape(product.url, quote=True)}" target="_blank" '
+            f'rel="noopener noreferrer">Ver en {escape(store)}</a>'
+            '</article>'
+        )
+    return (
+        f'<article class="catalog-budget-outfit" data-catalog-budget-outfit '
+        f'data-catalog-budget-total="{total_price}">'
+        f'<h3>Conjunto {index + 1}</h3>'
+        f'<div class="catalog-budget-pieces">{"".join(pieces)}</div>'
+        '<p class="catalog-budget-total"><span>Total de prendas</span>'
+        f'<strong>{_format_price(total_price)}</strong></p>'
+        '</article>'
+    )
+
+
+def _catalog_budget_outfit_page(
+    upper_products: Tuple[ProductoVestua, ...],
+    lower_products: Tuple[ProductoVestua, ...],
+    budget: int,
+    sort_option: str,
+    requested_page: int,
+) -> Tuple[int, int, int, Tuple[Tuple[ProductoVestua, ProductoVestua], ...]]:
+    if not upper_products or not lower_products:
+        return 0, 0, 0, ()
+
+    upper_by_price = sorted(upper_products, key=lambda product: product.precio_clp)
+    lower_by_price = sorted(lower_products, key=lambda product: product.precio_clp)
+    lower_prices = [product.precio_clp for product in lower_by_price]
+    total = sum(
+        bisect_right(lower_prices, budget - product.precio_clp)
+        for product in upper_by_price
+    )
+    if not total:
+        return 0, 0, 0, ()
+    page_count = (total + CATALOG_PAGE_SIZE - 1) // CATALOG_PAGE_SIZE
+    page = min(requested_page, max(0, page_count - 1))
+    offset = page * CATALOG_PAGE_SIZE
+    page_end = offset + CATALOG_PAGE_SIZE
+
+    heap = []
+    descending = sort_option == "price-desc"
+    if descending:
+        for upper_index, upper_product in enumerate(upper_by_price):
+            lower_index = bisect_right(
+                lower_prices,
+                budget - upper_product.precio_clp,
+            ) - 1
+            if lower_index >= 0:
+                total_price = (
+                    upper_product.precio_clp + lower_prices[lower_index]
+                )
+                heappush(heap, (-total_price, upper_index, lower_index))
+    else:
+        for upper_index, upper_product in enumerate(upper_by_price):
+            total_price = upper_product.precio_clp + lower_prices[0]
+            if total_price > budget:
+                break
+            heappush(heap, (total_price, upper_index, 0))
+
+    pairs = []
+    result_index = 0
+    while heap and result_index < page_end:
+        _, upper_index, lower_index = heappop(heap)
+        if result_index >= offset:
+            pairs.append((
+                upper_by_price[upper_index],
+                lower_by_price[lower_index],
+            ))
+        result_index += 1
+
+        next_lower_index = lower_index - 1 if descending else lower_index + 1
+        if 0 <= next_lower_index < len(lower_by_price):
+            upper_product = upper_by_price[upper_index]
+            next_total = (
+                upper_product.precio_clp + lower_prices[next_lower_index]
+            )
+            if next_total <= budget:
+                heappush(
+                    heap,
+                    (
+                        -next_total if descending else next_total,
+                        upper_index,
+                        next_lower_index,
+                    ),
+                )
+    return total, page, page_count, tuple(pairs)
 
 
 def _catalog_page_data(
@@ -1687,6 +1884,19 @@ def _catalog_page_data(
     if selected_store not in CATALOG_STORES:
         selected_store = ""
     selected_brand = query.get("brand", "")
+    budget_format = query.get("budget_format", "individual")
+    if budget_format not in {"individual", "outfits"}:
+        budget_format = "individual"
+    try:
+        raw_budget = query.get("budget", "").strip()
+        parsed_budget = int(raw_budget) if raw_budget else None
+        budget = (
+            parsed_budget
+            if parsed_budget is not None and 0 <= parsed_budget <= 1_000_000_000
+            else None
+        )
+    except ValueError:
+        budget = None
     try:
         min_price = max(0, int(query["min_price"])) if query.get("min_price") else None
     except ValueError:
@@ -1716,6 +1926,10 @@ def _catalog_page_data(
             continue
         if max_price is not None and (
             product.precio_clp is None or product.precio_clp > max_price
+        ):
+            continue
+        if budget_format == "individual" and budget is not None and (
+            product.precio_clp is None or product.precio_clp > budget
         ):
             continue
         if normalized_search and not _catalog_search_matches(
@@ -1750,29 +1964,85 @@ def _catalog_page_data(
         requested_page = max(0, int(query.get("page", "0")))
     except ValueError:
         requested_page = 0
-    total = len(filtered)
-    page_count = (total + CATALOG_PAGE_SIZE - 1) // CATALOG_PAGE_SIZE
-    page = min(requested_page, max(0, page_count - 1))
-    start = page * CATALOG_PAGE_SIZE
-    visible = filtered[start : start + CATALOG_PAGE_SIZE]
-    cards = "".join(
-        _catalog_product_card(
-            product,
-            reference,
-            result,
-            reference_label,
-            index,
-            preferencia,
-            perfil,
+    if budget_format == "outfits":
+        if budget is None:
+            total, page, page_count, pairs = 0, 0, 0, ()
+            start = 0
+            result_text = (
+                "Ingresa un presupuesto para ver conjuntos de prendas "
+                "superiores e inferiores."
+            )
+        else:
+            filtered_products = tuple(item[1] for item in filtered)
+            upper_products = tuple(
+                product
+                for product in filtered_products
+                if _virtual_try_on_category(product) == "upper_body"
+                and _normalize_search_text(product.tipo_prenda)
+                not in BUDGET_OUTFIT_EXCLUDED_UPPER_TYPES
+                and product.precio_clp is not None
+            )
+            lower_products = tuple(
+                product
+                for product in filtered_products
+                if _virtual_try_on_category(product) == "lower_body"
+                and product.precio_clp is not None
+            )
+            total, page, page_count, pairs = _catalog_budget_outfit_page(
+                upper_products,
+                lower_products,
+                budget,
+                sort_option,
+                requested_page,
+            )
+            start = page * CATALOG_PAGE_SIZE
+            cards = "".join(
+                _catalog_budget_outfit_card(
+                    upper_product,
+                    lower_product,
+                    upper_product.precio_clp + lower_product.precio_clp,
+                    start + index,
+                )
+                for index, (upper_product, lower_product) in enumerate(pairs)
+            )
+            result_text = (
+                f"Mostrando {start + 1}–"
+                f"{min(start + CATALOG_PAGE_SIZE, total)} de {total} conjuntos "
+                f"hasta {_format_price(budget)}"
+                if total
+                else (
+                    "No se encontraron conjuntos de una prenda superior y "
+                    "una inferior dentro de tu presupuesto y filtros."
+                )
+            )
+        if budget is None:
+            cards = ""
+        item_unit = "sets"
+    else:
+        total = len(filtered)
+        page_count = (total + CATALOG_PAGE_SIZE - 1) // CATALOG_PAGE_SIZE
+        page = min(requested_page, max(0, page_count - 1))
+        start = page * CATALOG_PAGE_SIZE
+        visible = filtered[start : start + CATALOG_PAGE_SIZE]
+        cards = "".join(
+            _catalog_product_card(
+                product,
+                reference,
+                result,
+                reference_label,
+                index,
+                preferencia,
+                perfil,
+            )
+            for index, product, reference, reference_label, result in visible
         )
-        for index, product, reference, reference_label, result in visible
-    )
-    result_text = (
-        f"Mostrando {start + 1}–{min(start + CATALOG_PAGE_SIZE, total)} de "
-        f"{total} prendas"
-        if total
-        else f"No se encontraron prendas entre {len(CATALOG_PRODUCTS)} fichas"
-    )
+        result_text = (
+            f"Mostrando {start + 1}–{min(start + CATALOG_PAGE_SIZE, total)} de "
+            f"{total} prendas"
+            if total
+            else f"No se encontraron prendas entre {len(CATALOG_PRODUCTS)} fichas"
+        )
+        item_unit = "products"
     return {
         "cards": cards,
         "types": types,
@@ -1780,6 +2050,7 @@ def _catalog_page_data(
         "stores": CATALOG_STORES,
         "brands": brands,
         "total": total,
+        "item_unit": item_unit,
         "page": page,
         "pages": page_count,
         "result_text": result_text,
@@ -1828,8 +2099,89 @@ def _supabase_user_for_token(access_token: str) -> object:
             "Authorization": f"Bearer {access_token}",
         },
     )
-    with urlopen(request, timeout=10) as response:
+    with urlopen(request) as response:
         return json.loads(response.read(65536).decode("utf-8"))
+
+
+def _private_image_path_belongs_to_user(path: str, user_id: str) -> bool:
+    parts = path.split("/")
+    if len(parts) not in {2, 3} or parts[0] != user_id:
+        return False
+    if any(not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", part) for part in parts):
+        return False
+    if any(part in {".", ".."} for part in parts):
+        return False
+    if len(parts) == 2:
+        return parts[1] in {"remembered-photo", "avatar"}
+    return parts[1] in {"calce-photos", "saved-garments"}
+
+
+def _canonicalize_private_image(image_bytes: bytes) -> bytes:
+    try:
+        import pillow_avif
+    except ModuleNotFoundError as error:
+        raise RuntimeError("Falta instalar pillow-avif-plugin.") from error
+
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            if source.format not in {"JPEG", "PNG", "WEBP", "GIF", "AVIF"}:
+                raise ValueError("El archivo no tiene un formato de imagen permitido.")
+            if source.width * source.height > MAX_PRIVATE_IMAGE_PIXELS:
+                raise ValueError("La imagen supera el límite de resolución permitido.")
+            source.verify()
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            source.seek(0)
+            image = ImageOps.exif_transpose(source)
+            if "A" in image.getbands() or "transparency" in image.info:
+                rgba = image.convert("RGBA")
+                image = Image.new("RGB", rgba.size, "white")
+                image.paste(rgba, mask=rgba.getchannel("A"))
+            else:
+                image = image.convert("RGB")
+            image.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+            for quality in (85, 75, 65):
+                output = io.BytesIO()
+                image.save(output, format="JPEG", quality=quality, optimize=True)
+                normalized = output.getvalue()
+                if len(normalized) <= MAX_PRIVATE_IMAGE_BYTES:
+                    return normalized
+    except ValueError:
+        raise
+    except (
+        UnidentifiedImageError,
+        OSError,
+        Image.DecompressionBombError,
+    ) as error:
+        raise ValueError("El archivo no es una imagen compatible o está dañado.") from error
+    raise ValueError("La imagen supera el límite de 10 MB después de procesarla.")
+
+
+def _scan_private_image_with_clamav(image_bytes: bytes) -> None:
+    if not CLAMAV_HOST:
+        if CLAMAV_REQUIRED:
+            raise RuntimeError("El análisis antivirus está requerido, pero no configurado.")
+        return
+
+    with socket.create_connection((CLAMAV_HOST, CLAMAV_PORT)) as connection:
+        connection.sendall(b"zINSTREAM\0")
+        for offset in range(0, len(image_bytes), 64 * 1024):
+            chunk = image_bytes[offset:offset + 64 * 1024]
+            connection.sendall(struct.pack("!I", len(chunk)) + chunk)
+        connection.sendall(b"\0\0\0\0")
+        response = bytearray()
+        while b"\0" not in response:
+            chunk = connection.recv(4096)
+            if not chunk:
+                break
+            response.extend(chunk)
+    result = bytes(response).split(b"\0", 1)[0].decode("utf-8", errors="replace")
+    if result.endswith(": OK"):
+        return
+    if result.endswith(" FOUND"):
+        raise ValueError("El antivirus rechazó la imagen.")
+    raise RuntimeError("El servicio antivirus no pudo analizar la imagen.")
 
 
 def _download_catalog_image(image_url: str) -> bytes:
@@ -1837,7 +2189,7 @@ def _download_catalog_image(image_url: str) -> bytes:
     if parsed_url.scheme != "https" or not parsed_url.netloc:
         raise ValueError("La imagen del catálogo no tiene una URL segura.")
     request = Request(image_url, headers={"User-Agent": "CalceMatices/1.0"})
-    with urlopen(request, timeout=30) as response:
+    with urlopen(request) as response:
         image = response.read(MAX_CATALOG_IMAGE_BYTES + 1)
     if len(image) > MAX_CATALOG_IMAGE_BYTES:
         raise ValueError("La imagen del catálogo supera el límite permitido.")
@@ -1975,18 +2327,12 @@ def _rapidapi_task_result_for(
     endpoint: str,
     provider_name: str,
 ) -> str:
-    deadline = time.monotonic() + RAPIDAPI_TASK_TIMEOUT_SECONDS
     poll_count = 0
     request_url = (
         f"{endpoint}?"
         f"{urlencode({'task_id': task_id})}"
     )
     while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError(
-                f"{provider_name} tardó demasiado en generar la imagen."
-            )
         request = Request(
             request_url,
             headers={
@@ -1995,7 +2341,7 @@ def _rapidapi_task_result_for(
                 "Accept": "application/json",
             },
         )
-        with urlopen(request, timeout=min(20, remaining)) as response:
+        with urlopen(request) as response:
             result = _read_rapidapi_json(response)
         task_status = result.get("task_status")
         if task_status == 2:
@@ -2023,17 +2369,12 @@ def _rapidapi_task_result_for(
             raise ValueError(
                 f"{provider_name} devolvió un estado de tarea inesperado."
             )
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError(
-                f"{provider_name} tardó demasiado en generar la imagen."
-            )
         poll_interval = (
             RAPIDAPI_EARLY_POLL_INTERVALS_SECONDS[poll_count]
             if poll_count < len(RAPIDAPI_EARLY_POLL_INTERVALS_SECONDS)
             else RAPIDAPI_POLL_INTERVAL_SECONDS
         )
-        time.sleep(min(poll_interval, remaining))
+        time.sleep(poll_interval)
         poll_count += 1
 
 
@@ -2135,7 +2476,7 @@ def _rapidapi_try_on_with_garments(
         },
         method="POST",
     )
-    with urlopen(request, timeout=30) as response:
+    with urlopen(request) as response:
         result = _read_rapidapi_json(response)
     task_id = result.get("task_id")
     if not isinstance(task_id, str) or not task_id:
@@ -2312,7 +2653,7 @@ def _datatobiz_try_on_with_images(
         },
         method="POST",
     )
-    with urlopen(request, timeout=180) as response:
+    with urlopen(request) as response:
         source_key, image_source = _datatobiz_response_source(response)
     return {source_key: image_source}
 
@@ -2381,7 +2722,7 @@ def _try_on_diffusion_with_images(
         },
         method="POST",
     )
-    with urlopen(request, timeout=180) as response:
+    with urlopen(request) as response:
         source_key, image_source = _try_on_diffusion_response_source(response)
     return {source_key: image_source}
 
@@ -2423,7 +2764,7 @@ def _try_on_vton4_with_images(
         },
         method="POST",
     )
-    with urlopen(request, timeout=180) as response:
+    with urlopen(request) as response:
         source_key, image_source = _try_on_diffusion_response_source(response)
     return {source_key: image_source}
 
@@ -2475,7 +2816,7 @@ def _try_on_clothing_api_with_images(
         },
         method="POST",
     )
-    with urlopen(request, timeout=180) as response:
+    with urlopen(request) as response:
         response_body = response.read(MAX_DATATOBIZ_RESPONSE_BYTES + 1)
         if len(response_body) > MAX_DATATOBIZ_RESPONSE_BYTES:
             raise ValueError("Clothing Try-On API devolvió una imagen demasiado grande.")
@@ -2534,7 +2875,7 @@ def _try_on_clothes_refiner_with_garments(
         },
         method="POST",
     )
-    with urlopen(request, timeout=30) as response:
+    with urlopen(request) as response:
         result = _read_rapidapi_json(response)
     task_id = result.get("task_id")
     if not isinstance(task_id, str) or not task_id:
@@ -2725,6 +3066,102 @@ def _custom_garment_files(
             "image/jpeg",
         )
     return files
+
+
+def _custom_garment_pair_files(
+    garments: Dict[str, bytes],
+) -> Dict[str, Tuple[str, bytes, str]]:
+    return {
+        "top_garment": (
+            "my-top-garment.jpg",
+            garments["upper_body"],
+            "image/jpeg",
+        ),
+        "bottom_garment": (
+            "my-bottom-garment.jpg",
+            garments["lower_body"],
+            "image/jpeg",
+        ),
+    }
+
+
+def _custom_garment_pair_try_on_with_provider(
+    person_image: bytes,
+    garments: Dict[str, bytes],
+    provider: str,
+    gender: str,
+) -> Dict[str, str]:
+    garment_files = _custom_garment_pair_files(garments)
+    if provider == "rapidapi":
+        return _rapidapi_try_on_with_garments(person_image, garment_files)
+    if provider == "refiner":
+        coarse_result = _rapidapi_try_on_with_garments(
+            person_image,
+            garment_files,
+        )
+        coarse_image_url = coarse_result.get("result_image_url")
+        if not coarse_image_url:
+            raise ValueError(
+                "Try on Clothes Pro no devolvió la imagen preliminar requerida por Refiner."
+            )
+        return _try_on_clothes_refiner_with_garments(
+            person_image,
+            coarse_image_url,
+            gender,
+            garment_files,
+        )
+    raise ValueError(
+        "Para combinar una prenda superior y una inferior, selecciona "
+        "Automático, Try on Clothes Pro o Clothes Refiner."
+    )
+
+
+def _custom_garment_pair_try_on_automatically(
+    person_image: bytes,
+    garments: Dict[str, bytes],
+    gender: str,
+) -> Dict[str, str]:
+    providers = []
+    if RAPIDAPI_KEY:
+        providers.append("rapidapi")
+    if RAPIDAPI_KEY and RAPIDAPI_REFINER_KEY:
+        providers.append("refiner")
+
+    provider_names = {
+        "rapidapi": "Try on Clothes Pro",
+        "refiner": "Try on Clothes Refiner",
+    }
+    failures = []
+    for provider in providers:
+        try:
+            result = _custom_garment_pair_try_on_with_provider(
+                person_image,
+                garments,
+                provider,
+                gender,
+            )
+        except (
+            HTTPError,
+            URLError,
+            TimeoutError,
+            OSError,
+            IncompleteRead,
+            ValueError,
+        ) as error:
+            failures.append((provider_names[provider], error))
+            continue
+        fallback_label = "respaldo " if failures else ""
+        result["detail"] = (
+            f"Resultado Probador ({fallback_label}{provider_names[provider]})"
+        )
+        return result
+
+    if failures:
+        raise TryOnAutomaticProvidersError(tuple(failures)) from failures[-1][1]
+    raise ValueError(
+        "No hay proveedores configurados para combinar dos prendas. "
+        "Configura Try on Clothes Pro en el servidor."
+    )
 
 
 def _custom_garment_try_on_with_provider(
@@ -3065,7 +3502,7 @@ def _render_product(
           <div class="product-meta">{escape(prenda.categoria)} · Fit {escape(prenda.calce)} · {escape(prenda.tela)}<br>
             Elasticidad {prenda.elasticidad:g}% · Holgura diseño {prenda.holgura_diseno:g} cm · Origen {escape(prenda.origen)}</div>
         </div>
-        <span class="recommend-badge verdict {escape(resultado.diagnostico.clase_css)}">{escape(badge)}</span>
+        <span class="recommend-badge verdict {escape(resultado.diagnostico.clase_css)}" hidden>{escape(badge)}</span>
       </div>
       <div class="fit-detail">
         <div class="fit-heading">
@@ -3128,7 +3565,7 @@ def _render_store_recommendation(
           <a class="catalog-buy-link" href="{escape(product.url, quote=True)}"
             target="_blank" rel="noopener noreferrer">Ver prenda en {escape(store)}</a>
         </div>
-        <span class="recommend-badge verdict {escape(result.diagnostico.clase_css)}">
+        <span class="recommend-badge verdict {escape(result.diagnostico.clase_css)}" hidden>
           {escape(result.diagnostico.etiqueta)}</span>
       </div>
       <div class="fit-detail">
@@ -4003,11 +4440,17 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
             self._send_content(renderizar_pagina(query), "text/html; charset=utf-8")
             return
         if parsed.path == "/styles.css":
-            self._send_static_file(WEB_DIRECTORY / "styles.css", "text/css; charset=utf-8")
+            self._send_static_file(
+                WEB_DIRECTORY / "styles.css",
+                "text/css; charset=utf-8",
+                cache_control="public, max-age=31536000, immutable",
+            )
             return
         if parsed.path == "/app.js":
             self._send_static_file(
-                WEB_DIRECTORY / "app.js", "text/javascript; charset=utf-8"
+                WEB_DIRECTORY / "app.js",
+                "text/javascript; charset=utf-8",
+                cache_control="public, max-age=31536000, immutable",
             )
             return
         if parsed.path.startswith("/assets/"):
@@ -4021,10 +4464,145 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
         self.send_error(404, "Página no encontrada")
 
     def do_POST(self) -> None:
-        if urlparse(self.path).path != "/api/try-on":
+        path = urlparse(self.path).path
+        if path == "/api/private-image":
+            self._post_private_image()
+            return
+        if path != "/api/try-on":
             self.send_error(404, "Página no encontrada")
             return
         self._post_virtual_try_on()
+
+    def _post_private_image(self) -> None:
+        authorization = self.headers.get("Authorization", "")
+        scheme, separator, access_token = authorization.partition(" ")
+        if (
+            scheme.casefold() != "bearer"
+            or not separator
+            or not access_token
+            or len(access_token) > 8192
+        ):
+            self._send_json({"error": "Inicia sesión para guardar la imagen."}, 401)
+            return
+        if not SUPABASE_URL or not SUPABASE_PUBLISHABLE_KEY:
+            self._send_json(
+                {"error": "La verificación de sesión no está configurada."},
+                503,
+            )
+            return
+        try:
+            user = _supabase_user_for_token(access_token)
+        except HTTPError as error:
+            status = 401 if error.code in {401, 403} else 502
+            message = (
+                "Tu sesión de Supabase no es válida."
+                if status == 401
+                else "No se pudo verificar la sesión de Supabase."
+            )
+            self._send_json({"error": message}, status)
+            return
+        except (
+            URLError,
+            TimeoutError,
+            OSError,
+            IncompleteRead,
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+        ):
+            self._send_json(
+                {"error": "No se pudo verificar la sesión de Supabase."},
+                502,
+            )
+            return
+        user_id = user.get("id") if isinstance(user, dict) else None
+        if not isinstance(user_id, str) or not user_id:
+            self._send_json({"error": "La sesión no contiene una cuenta válida."}, 401)
+            return
+
+        if not SUPABASE_SERVICE_ROLE_KEY:
+            self._send_json(
+                {"error": "El almacenamiento privado no está configurado en el servidor."},
+                503,
+            )
+            return
+        path = self.headers.get("X-Storage-Path", "")
+        if (
+            len(path) > 400
+            or not _private_image_path_belongs_to_user(path, user_id)
+        ):
+            self._send_json({"error": "La ruta de la imagen no es válida."}, 403)
+            return
+        upsert_value = self.headers.get("X-Storage-Upsert", "false").lower()
+        if upsert_value not in {"true", "false"}:
+            self._send_json({"error": "La opción de reemplazo no es válida."}, 400)
+            return
+        try:
+            content_length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self._send_json({"error": "El tamaño de la imagen no es válido."}, 400)
+            return
+        if content_length <= 0:
+            self._send_json({"error": "Selecciona una imagen."}, 400)
+            return
+        if content_length > MAX_PRIVATE_IMAGE_BYTES:
+            self._send_json({"error": "La imagen supera el límite de 10 MB."}, 413)
+            return
+        image_bytes = self.rfile.read(content_length)
+        if len(image_bytes) != content_length:
+            self._send_json({"error": "La imagen llegó incompleta."}, 400)
+            return
+        try:
+            _scan_private_image_with_clamav(image_bytes)
+            normalized_image = _canonicalize_private_image(image_bytes)
+        except ValueError as error:
+            self._send_json({"error": str(error)}, 422)
+            return
+        except (OSError, RuntimeError, TimeoutError) as error:
+            self.log_error("Private image inspection unavailable: %s", type(error).__name__)
+            self._send_json(
+                {"error": "No se pudo completar la revisión de seguridad de la imagen."},
+                503,
+            )
+            return
+
+        object_url = (
+            f"{SUPABASE_URL}/storage/v1/object/"
+            f"{quote(PRIVATE_IMAGE_BUCKET, safe='')}/{quote(path, safe='/')}"
+        )
+        storage_headers = {
+            "apikey": SUPABASE_SERVICE_ROLE_KEY,
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "3600",
+            "x-upsert": upsert_value,
+        }
+        if not SUPABASE_SERVICE_ROLE_KEY.startswith("sb_secret_"):
+            storage_headers["Authorization"] = (
+                f"Bearer {SUPABASE_SERVICE_ROLE_KEY}"
+            )
+        request = Request(
+            object_url,
+            data=normalized_image,
+            headers=storage_headers,
+            method="POST",
+        )
+        try:
+            with urlopen(request):
+                pass
+        except HTTPError as error:
+            self.log_error("Private image storage rejected upload: HTTP %s", error.code)
+            self._send_json(
+                {"error": "Supabase no pudo guardar la imagen privada."},
+                502,
+            )
+            return
+        except (URLError, TimeoutError, OSError) as error:
+            self.log_error("Private image storage unavailable: %s", type(error).__name__)
+            self._send_json(
+                {"error": "No se pudo guardar la imagen en Supabase Storage."},
+                502,
+            )
+            return
+        self._send_json({"path": path, "content_type": "image/jpeg"})
 
     def _post_virtual_try_on(self) -> None:
         authorization = self.headers.get("Authorization", "")
@@ -4107,6 +4685,9 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
             self._send_json(
                 {"error": "La solicitud no tiene el formato esperado."}, 400
             )
+            return
+        if "garments" in payload:
+            self._post_custom_garment_pair_try_on(payload)
             return
         if "garment_image_base64" in payload:
             self._post_custom_garment_try_on(payload)
@@ -4549,6 +5130,198 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
             }
         )
 
+    def _post_custom_garment_pair_try_on(
+        self,
+        payload: Dict[str, object],
+    ) -> None:
+        person_image_base64 = payload.get("person_image_base64")
+        selected_garments = payload.get("garments")
+        provider = payload.get("provider", "automatic")
+        gender = payload.get("gender", "woman")
+        if (
+            not isinstance(person_image_base64, str)
+            or not isinstance(selected_garments, list)
+            or len(selected_garments) != 2
+            or any(not isinstance(garment, dict) for garment in selected_garments)
+        ):
+            self._send_json(
+                {
+                    "error": (
+                        "Se requieren una foto personal y una prenda superior "
+                        "junto con una inferior."
+                    )
+                },
+                400,
+            )
+            return
+        garments_by_category = {}
+        for garment in selected_garments:
+            category = garment.get("category")
+            image_base64 = garment.get("image_base64")
+            if (
+                not isinstance(category, str)
+                or category not in {"upper_body", "lower_body"}
+                or not isinstance(image_base64, str)
+                or category in garments_by_category
+            ):
+                self._send_json(
+                    {
+                        "error": (
+                            "Selecciona exactamente una prenda superior "
+                            "y una inferior."
+                        )
+                    },
+                    400,
+                )
+                return
+            garments_by_category[category] = image_base64
+        if set(garments_by_category) != {"upper_body", "lower_body"}:
+            self._send_json(
+                {
+                    "error": (
+                        "Selecciona exactamente una prenda superior "
+                        "y una inferior."
+                    )
+                },
+                400,
+            )
+            return
+        if provider not in ("automatic", "rapidapi", "refiner"):
+            self._send_json(
+                {
+                    "error": (
+                        "Para combinar una prenda superior y una inferior, "
+                        "selecciona Automático, Try on Clothes Pro o Clothes Refiner."
+                    )
+                },
+                400,
+            )
+            return
+        if provider == "refiner" and gender not in ("woman", "man"):
+            self._send_json(
+                {"error": "Selecciona un género válido para Clothes Refiner."},
+                400,
+            )
+            return
+        missing_key_errors = {
+            "automatic": (
+                not RAPIDAPI_KEY,
+                (
+                    "No hay proveedores configurados para combinar dos prendas. "
+                    "Configura Try on Clothes Pro en el servidor."
+                ),
+            ),
+            "rapidapi": (
+                not RAPIDAPI_KEY,
+                "Configura RAPIDAPI_KEY para usar Try on Clothes Pro.",
+            ),
+            "refiner": (
+                not RAPIDAPI_KEY or not RAPIDAPI_REFINER_KEY,
+                (
+                    "Try on Clothes Refiner requiere RAPIDAPI_KEY "
+                    "y RAPIDAPI_REFINER_KEY."
+                ),
+            ),
+        }
+        missing_key, missing_key_message = missing_key_errors[provider]
+        if missing_key:
+            self._send_json({"error": missing_key_message}, 503)
+            return
+
+        try:
+            person_image = base64.b64decode(person_image_base64, validate=True)
+            garment_images = {
+                category: base64.b64decode(image_base64, validate=True)
+                for category, image_base64 in garments_by_category.items()
+            }
+        except (binascii.Error, ValueError):
+            self._send_json(
+                {"error": "Una de las fotos seleccionadas no contiene Base64 válido."},
+                400,
+            )
+            return
+        if not person_image or any(not image for image in garment_images.values()):
+            self._send_json({"error": "Selecciona las tres fotos."}, 400)
+            return
+        if len(person_image) > MAX_VTON_IMAGE_BYTES:
+            self._send_json(
+                {"error": "La foto personal supera el límite de 5 MB."},
+                413,
+            )
+            return
+        if any(len(image) > MAX_VTON_IMAGE_BYTES for image in garment_images.values()):
+            self._send_json(
+                {"error": "La foto de una prenda supera el límite de 5 MB."},
+                413,
+            )
+            return
+        try:
+            person_image = _prepare_rapidapi_image(
+                person_image,
+                "La foto personal",
+            )
+            garment_images = {
+                category: _prepare_rapidapi_image(image, f"La prenda {category}")
+                for category, image in garment_images.items()
+            }
+            if provider == "automatic":
+                result = _custom_garment_pair_try_on_automatically(
+                    person_image,
+                    garment_images,
+                    gender,
+                )
+            else:
+                result = _custom_garment_pair_try_on_with_provider(
+                    person_image,
+                    garment_images,
+                    provider,
+                    gender,
+                )
+        except TryOnAutomaticProvidersError as error:
+            failures = "; ".join(
+                f"{provider_name}: {_describe_try_on_provider_error(provider_error)}"
+                for provider_name, provider_error in error.failures
+            )
+            self._send_json(
+                {
+                    "error": (
+                        "Fallaron todos los proveedores compatibles del modo "
+                        f"Automático. {failures}"
+                    )
+                },
+                502,
+            )
+            return
+        except (
+            HTTPError,
+            URLError,
+            TimeoutError,
+            OSError,
+            IncompleteRead,
+            ValueError,
+        ) as error:
+            self.log_error(
+                "Custom garment pair try-on failed (%s)",
+                type(error).__name__,
+            )
+            self._send_json(
+                {
+                    "error": (
+                        "No se pudo probar la combinación. "
+                        f"{_describe_try_on_provider_error(error)}"
+                    )
+                },
+                502,
+            )
+            return
+        self._send_json(
+            {
+                "status": "success",
+                "detail": "Resultado Probador (Mis Prendas)",
+                **result,
+            }
+        )
+
     def _post_custom_garment_try_on(self, payload: Dict[str, object]) -> None:
         person_image_base64 = payload.get("person_image_base64")
         garment_image_base64 = payload.get("garment_image_base64")
@@ -4740,9 +5513,24 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
             }
         )
 
-    def _send_static_file(self, path: Path, content_type: str) -> None:
+    def _send_static_file(
+        self,
+        path: Path,
+        content_type: str,
+        cache_control: str = "public, max-age=3600",
+    ) -> None:
+        static_cache_key = None
         try:
-            content = path.read_bytes()
+            file_info = path.stat()
+            if path.suffix.lower() in {".css", ".js"}:
+                static_cache_key = (
+                    str(path.resolve()),
+                    file_info.st_mtime_ns,
+                    file_info.st_size,
+                )
+                content = _cached_static_asset(*static_cache_key)
+            else:
+                content = path.read_bytes()
         except FileNotFoundError:
             self.send_error(404, "Recurso no encontrado")
             return
@@ -4752,7 +5540,8 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
         self._send_content(
             content,
             content_type,
-            cache_control="public, max-age=3600",
+            cache_control=cache_control,
+            static_cache_key=static_cache_key,
         )
 
     def _send_json(self, payload: Dict[str, object], status: int = 200) -> None:
@@ -4768,6 +5557,7 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
         content_type: str,
         cache_control: Optional[str] = None,
         status: int = 200,
+        static_cache_key: Optional[Tuple[str, int, int]] = None,
     ) -> None:
         if isinstance(content, str):
             content = content.encode("utf-8")
@@ -4792,8 +5582,22 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
             "gzip", encoding_quality.get("*", 0)
         ) > 0
         compressed = False
-        if accepts_gzip and len(content) >= 1024:
-            compressed_content = gzip.compress(content, compresslevel=5, mtime=0)
+        media_type = content_type.partition(";")[0].strip().lower()
+        compressible = (
+            media_type.startswith("text/")
+            or media_type in {
+                "application/javascript",
+                "application/json",
+                "application/xml",
+            }
+            or media_type.endswith(("+json", "+xml"))
+        )
+        if accepts_gzip and compressible and len(content) >= 1024:
+            compressed_content = (
+                _cached_gzip_static_asset(*static_cache_key)
+                if static_cache_key
+                else gzip.compress(content, compresslevel=5, mtime=0)
+            )
             if len(compressed_content) < len(content):
                 content = compressed_content
                 compressed = True

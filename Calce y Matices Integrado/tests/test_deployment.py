@@ -1,8 +1,11 @@
 import base64
 from io import BytesIO
+import gzip
 import json
+import tempfile
 import threading
 import unittest
+from email.message import Message
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
@@ -21,6 +24,10 @@ from web.servidor import (
     _virtual_try_on_panel,
     _datatobiz_response_source,
     _datatobiz_try_on_with_fallback,
+    _canonicalize_private_image,
+    _cached_gzip_static_asset,
+    _private_image_path_belongs_to_user,
+    _scan_private_image_with_clamav,
     _supports_datatobiz_fallback,
     _try_on_with_fallback,
     _try_on_vton4,
@@ -44,6 +51,53 @@ class _FakeResponse:
         return False
 
 
+class _FakeImageRequestHandler:
+    def __init__(self, image_bytes, path, upsert="false"):
+        from email.message import Message
+
+        self.headers = Message()
+        self.headers["Authorization"] = "Bearer valid-user-token"
+        self.headers["X-Storage-Path"] = path
+        self.headers["X-Storage-Upsert"] = upsert
+        self.headers["Content-Length"] = str(len(image_bytes))
+        self.rfile = BytesIO(image_bytes)
+        self.responses = []
+
+    def _send_json(self, payload, status=200):
+        self.responses.append((payload, status))
+
+    def log_error(self, *_):
+        pass
+
+
+class _FakeContentRequestHandler:
+    def __init__(self, accept_encoding):
+        self.headers = Message()
+        self.headers["Accept-Encoding"] = accept_encoding
+        self.response_headers = {}
+        self.response_status = None
+        self.wfile = BytesIO()
+
+    def send_response(self, status):
+        self.response_status = status
+
+    def send_header(self, name, value):
+        self.response_headers[name] = value
+
+    def end_headers(self):
+        pass
+
+    def send_error(self, status, message):
+        self.response_status = status
+        self.error_message = message
+
+    def _send_content(self, *args, **kwargs):
+        MedidasRequestHandler._send_content(self, *args, **kwargs)
+
+    def _send_static_file(self, *args, **kwargs):
+        MedidasRequestHandler._send_static_file(self, *args, **kwargs)
+
+
 def _jpeg_fixture(width=300, height=300):
     output = BytesIO()
     Image.new("RGB", (width, height), "white").save(output, format="JPEG")
@@ -51,6 +105,277 @@ def _jpeg_fixture(width=300, height=300):
 
 
 class DeploymentTests(unittest.TestCase):
+    def test_application_requests_do_not_have_automatic_deadlines(self):
+        project_root = Path(__file__).resolve().parents[1]
+        app_script = (project_root / "web" / "app.js").read_text(
+            encoding="utf-8"
+        )
+        server_script = (project_root / "web" / "servidor.py").read_text(
+            encoding="utf-8"
+        )
+        profile_save = app_script.split(
+            "const saveProfileImmediately = () =>",
+            1,
+        )[1].split("const uploadProfilePhoto =", 1)[0]
+
+        self.assertNotIn("timeout=", server_script)
+        self.assertNotIn("RAPIDAPI_TASK_TIMEOUT_SECONDS", server_script)
+        self.assertNotIn("600000", app_script)
+        self.assertNotIn("setTimeout", profile_save)
+        self.assertIn(
+            'field.addEventListener("change", saveProfileImmediately)',
+            app_script,
+        )
+        self.assertIn("time.sleep(poll_interval)", server_script)
+
+    def test_versioned_frontend_assets_use_immutable_cache_headers(self):
+        for asset in ("styles.css", "app.js"):
+            with self.subTest(asset=asset):
+                response = _FakeContentRequestHandler("gzip")
+                response.path = f"/{asset}?v=test"
+
+                MedidasRequestHandler.do_GET(response)
+
+                self.assertEqual(response.response_status, 200)
+                self.assertEqual(
+                    response.response_headers["Cache-Control"],
+                    "public, max-age=31536000, immutable",
+                )
+                self.assertEqual(
+                    response.response_headers["Content-Encoding"],
+                    "gzip",
+                )
+
+    def test_static_assets_reuse_gzip_and_skip_compressing_images(self):
+        with tempfile.TemporaryDirectory() as directory:
+            asset = Path(directory) / "app.js"
+            content = b"const repeated = 'static response';\n" * 100
+            asset.write_bytes(content)
+            cache_hits = _cached_gzip_static_asset.cache_info().hits
+            cache_control = "public, max-age=31536000, immutable"
+
+            first_response = _FakeContentRequestHandler("gzip")
+            MedidasRequestHandler._send_static_file(
+                first_response,
+                asset,
+                "text/javascript; charset=utf-8",
+                cache_control=cache_control,
+            )
+            second_response = _FakeContentRequestHandler("gzip")
+            MedidasRequestHandler._send_static_file(
+                second_response,
+                asset,
+                "text/javascript; charset=utf-8",
+                cache_control=cache_control,
+            )
+
+            self.assertEqual(first_response.response_status, 200)
+            self.assertEqual(
+                first_response.response_headers["Cache-Control"],
+                cache_control,
+            )
+            self.assertEqual(
+                gzip.decompress(first_response.wfile.getvalue()),
+                content,
+            )
+            self.assertEqual(
+                gzip.decompress(second_response.wfile.getvalue()),
+                content,
+            )
+            self.assertEqual(
+                _cached_gzip_static_asset.cache_info().hits,
+                cache_hits + 1,
+            )
+
+            updated_content = b"const updated = 'new static response';\n" * 100
+            asset.write_bytes(updated_content)
+            updated_response = _FakeContentRequestHandler("gzip")
+            MedidasRequestHandler._send_static_file(
+                updated_response,
+                asset,
+                "text/javascript; charset=utf-8",
+                cache_control=cache_control,
+            )
+            self.assertEqual(
+                gzip.decompress(updated_response.wfile.getvalue()),
+                updated_content,
+            )
+
+            image_response = _FakeContentRequestHandler("gzip")
+            MedidasRequestHandler._send_content(
+                image_response,
+                b"\x89PNG" + b"\x00" * 2048,
+                "image/png",
+            )
+            self.assertNotIn("Content-Encoding", image_response.response_headers)
+
+    def test_private_image_upload_normalizes_images_and_restricts_user_paths(self):
+        source = BytesIO()
+        Image.new("RGBA", (2300, 1600), (20, 40, 60, 120)).save(
+            source, format="PNG"
+        )
+
+        normalized = _canonicalize_private_image(source.getvalue())
+
+        with Image.open(BytesIO(normalized)) as image:
+            self.assertEqual(image.format, "JPEG")
+            self.assertLessEqual(max(image.size), 2048)
+        self.assertTrue(
+            _private_image_path_belongs_to_user(
+                "user-123/calce-photos/photo-1", "user-123"
+            )
+        )
+        self.assertTrue(
+            _private_image_path_belongs_to_user(
+                "user-123/saved-garments/photo-1.jpg", "user-123"
+            )
+        )
+        self.assertFalse(
+            _private_image_path_belongs_to_user(
+                "another-user/avatar", "user-123"
+            )
+        )
+        self.assertFalse(
+            _private_image_path_belongs_to_user(
+                "user-123/../avatar", "user-123"
+            )
+        )
+        with self.assertRaises(ValueError):
+            _canonicalize_private_image(b"not an image")
+        avif_source = BytesIO()
+        Image.new("RGB", (32, 32), "navy").save(avif_source, format="AVIF")
+        normalized_avif = _canonicalize_private_image(avif_source.getvalue())
+        with Image.open(BytesIO(normalized_avif)) as image:
+            self.assertEqual(image.format, "JPEG")
+
+    def test_supabase_cdn_version_matches_the_npm_lockfile(self):
+        project = Path(__file__).resolve().parents[2]
+        app_script = (project / "Calce y Matices Integrado" / "web" / "app.js")
+        package_lock = json.loads(
+            (project / "package-lock.json").read_text(encoding="utf-8")
+        )
+        locked_version = package_lock["packages"][
+            "node_modules/@supabase/supabase-js"
+        ]["version"]
+
+        self.assertIn(
+            f"@supabase/supabase-js@{locked_version}/+esm",
+            app_script.read_text(encoding="utf-8"),
+        )
+
+    def test_signup_email_confirmation_uses_link_and_can_be_resent(self):
+        project = Path(__file__).resolve().parents[1]
+        page = renderizar_pagina({"view": "account"})
+        app_script = (project / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('data-supabase-email-confirmation hidden', page)
+        self.assertIn("Pulsa el enlace del correo para confirmar tu cuenta.", page)
+        self.assertIn("data-supabase-resend-email-confirmation", page)
+        self.assertNotIn("supabase-email-otp-code", page)
+        self.assertIn("detectSessionInUrl: true", app_script)
+        self.assertNotIn("supabaseClient.auth.verifyOtp({", app_script)
+        self.assertIn('type: "signup"', app_script)
+        self.assertIn("supabaseClient.auth.resend({", app_script)
+
+    def test_signup_returns_to_sign_in_after_sending_confirmation_link(self):
+        project = Path(__file__).resolve().parents[1]
+        app_script = (project / "web" / "app.js").read_text(encoding="utf-8")
+        signup_handler = app_script.split(
+            'signUpButton.addEventListener("click", async () => {', 1
+        )[1].split('passwordResetButton?.addEventListener', 1)[0]
+
+        self.assertIn('else if (!data.session)', signup_handler)
+        self.assertIn('setAuthMode("sign-in");', signup_handler)
+        self.assertIn("Cuenta creada. Confirma tu correo", signup_handler)
+        self.assertIn("después podrás iniciar sesión.", signup_handler)
+        self.assertNotIn("showEmailConfirmationPrompt(values.email)", signup_handler)
+
+    def test_existing_email_signup_does_not_show_confirmation_success(self):
+        project = Path(__file__).resolve().parents[1]
+        app_script = (project / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn("data.user?.identities?.length === 0", app_script)
+        self.assertIn(
+            'error.code === "email_exists" || error.code === "user_already_exists"',
+            app_script,
+        )
+        self.assertIn('setAuthMode("sign-in");', app_script)
+        self.assertIn("Si ya tienes una cuenta, inicia sesión", app_script)
+
+    def test_service_role_key_is_not_rendered_to_the_browser(self):
+        with patch(
+            "web.servidor.SUPABASE_SERVICE_ROLE_KEY",
+            "server-only-test-secret",
+        ):
+            page = renderizar_pagina({})
+
+        self.assertNotIn("server-only-test-secret", page)
+
+    def test_required_clamav_fails_closed_when_not_configured(self):
+        with patch("web.servidor.CLAMAV_HOST", ""), \
+                patch("web.servidor.CLAMAV_REQUIRED", True):
+            with self.assertRaises(RuntimeError):
+                _scan_private_image_with_clamav(b"image-bytes")
+
+    def test_private_image_endpoint_stores_only_authenticated_user_jpeg(self):
+        user = {"id": "user-123"}
+        handler = _FakeImageRequestHandler(_jpeg_fixture(), "user-123/avatar", "true")
+        with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
+                patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "public-key"), \
+                patch("web.servidor.SUPABASE_SERVICE_ROLE_KEY", "server-key"), \
+                patch("web.servidor._supabase_user_for_token", return_value=user), \
+                patch("web.servidor._scan_private_image_with_clamav"), \
+                patch("web.servidor.urlopen", return_value=_FakeResponse(b"{}")) as upload:
+            MedidasRequestHandler._post_private_image(handler)
+
+        self.assertEqual(handler.responses, [
+            ({"path": "user-123/avatar", "content_type": "image/jpeg"}, 200)
+        ])
+        request = upload.call_args.args[0]
+        self.assertEqual(request.get_header("Authorization"), "Bearer server-key")
+        self.assertEqual(request.get_header("Content-type"), "image/jpeg")
+        with Image.open(BytesIO(request.data)) as image:
+            self.assertEqual(image.format, "JPEG")
+
+    def test_private_image_endpoint_uses_secret_api_key_without_bearer_token(self):
+        secret_key = "sb_secret_server-test-key"
+        handler = _FakeImageRequestHandler(_jpeg_fixture(), "user-123/avatar", "true")
+        with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
+                patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "public-key"), \
+                patch("web.servidor.SUPABASE_SERVICE_ROLE_KEY", secret_key), \
+                patch(
+                    "web.servidor._supabase_user_for_token",
+                    return_value={"id": "user-123"},
+                ), \
+                patch("web.servidor._scan_private_image_with_clamav"), \
+                patch(
+                    "web.servidor._canonicalize_private_image",
+                    return_value=b"normalized-jpeg",
+                ), \
+                patch("web.servidor.urlopen", return_value=_FakeResponse(b"{}")) as upload:
+            MedidasRequestHandler._post_private_image(handler)
+
+        request = upload.call_args.args[0]
+        self.assertEqual(request.get_header("Apikey"), secret_key)
+        self.assertIsNone(request.get_header("Authorization"))
+
+    def test_private_image_endpoint_rejects_another_users_path(self):
+        handler = _FakeImageRequestHandler(
+            _jpeg_fixture(), "another-user/avatar", "true"
+        )
+        with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
+                patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "public-key"), \
+                patch("web.servidor.SUPABASE_SERVICE_ROLE_KEY", "server-key"), \
+        patch(
+            "web.servidor._supabase_user_for_token",
+            return_value={"id": "user-123"},
+        ), \
+                patch("web.servidor.urlopen") as upload:
+            MedidasRequestHandler._post_private_image(handler)
+
+        self.assertEqual(handler.responses[0][1], 403)
+        upload.assert_not_called()
+
     def start_server(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), MedidasRequestHandler)
         worker = threading.Thread(target=server.serve_forever)
@@ -133,6 +458,25 @@ class DeploymentTests(unittest.TestCase):
             styles,
         )
 
+    def test_saved_garment_plus_replaces_selection_in_same_category(self):
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        plus_handler = app_script.split(
+            'selectButton.addEventListener("click", () => {',
+            1,
+        )[1].split("actions.append(selectButton);", 1)[0]
+
+        self.assertIn(
+            "if (selectedGarment.category === garment.category)",
+            plus_handler,
+        )
+        self.assertIn(
+            "nextSelection.delete(selectedGarment.id);",
+            plus_handler,
+        )
+        self.assertIn("nextSelection.add(garment.id);", plus_handler)
+
     def test_my_garments_supports_saved_categories_and_outfit_creation(self):
         page = renderizar_pagina({"view": "try-on"})
         closet = page.split('data-try-on-tab-panel="closet"', 1)[1]
@@ -150,6 +494,52 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("data-vton-saved-calce-photos-status", page)
         self.assertIn('data-vton-saved-garments="upper_body"', closet)
         self.assertIn('data-vton-saved-garments="lower_body"', closet)
+        self.assertIn(
+            'selectButton.dataset.vtonClosetGarmentSelect = "";',
+            app_script,
+        )
+        self.assertIn(
+            'selectTooltip.className = "closet-garment-image-tooltip";',
+            app_script,
+        )
+        self.assertIn(
+            'selectButton.setAttribute(\n            "aria-describedby",\n            selectTooltip.id,\n          );',
+            app_script,
+        )
+        self.assertIn(
+            'if (garment.category === "upper_body" '
+            '|| garment.category === "lower_body")',
+            app_script,
+        )
+        self.assertIn('selectButton.addEventListener("click"', app_script)
+        self.assertIn(
+            'button.textContent = selected ? "✓" : "+";',
+            app_script,
+        )
+        self.assertIn(
+            'button.setAttribute("aria-pressed", String(selected));',
+            app_script,
+        )
+        self.assertIn(
+            "setClosetOutfitGarmentSelection(nextSelection);",
+            app_script,
+        )
+        self.assertIn(
+            'list.querySelectorAll("[data-vton-closet-garment-select]")',
+            app_script,
+        )
+        self.assertIn(
+            '.closet-garment-card .closet-garment-select[aria-pressed="true"]',
+            style_sheet,
+        )
+        self.assertIn(
+            ".closet-garment-select:hover .closet-garment-image-tooltip",
+            style_sheet,
+        )
+        self.assertIn(
+            ".closet-garment-select:focus-visible .closet-garment-image-tooltip",
+            style_sheet,
+        )
         self.assertIn(
             'name.className = "closet-garment-name-tooltip-trigger";',
             app_script,
@@ -175,16 +565,16 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('data-vton-closet-outfit-options="upper_body"', closet)
         self.assertIn('data-vton-closet-outfit-options="lower_body"', closet)
         self.assertIn('data-vton-closet-outfit-options="dresses"', closet)
+        self.assertIn('data-vton-closet-outfit-dialog', closet)
+        self.assertIn('data-vton-closet-outfit-close', closet)
+        self.assertIn('data-vton-closet-outfit-cancel', closet)
         self.assertIn(
-            ".try-on-closet-outfit-builder { grid-column: 1; grid-row: 1; }",
-            style_sheet,
+            'tryOnClosetOutfitOpen?.addEventListener("click"',
+            app_script,
         )
+        self.assertIn("tryOnClosetOutfitDialog?.showModal();", app_script)
         self.assertIn(
-            ".try-on-closet-library { grid-column: 2; grid-row: 1; }",
-            style_sheet,
-        )
-        self.assertIn(
-            ".try-on-closet-library, .try-on-closet-outfit-builder { grid-column: auto; grid-row: auto; }",
+            ".try-on-closet-management { display: grid; grid-template-columns: minmax(0, 1fr);",
             style_sheet,
         )
         self.assertIn(
@@ -231,7 +621,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('data-vton-closet-outfit-folder', closet)
         self.assertIn('new Option("+ Crear carpeta", "")', app_script)
         self.assertIn('selectedOption?.dataset.action === "create-folder"', app_script)
-        self.assertIn('tryOnClosetOutfitFolder.value = folder;', app_script)
+        self.assertIn('tryOnClosetOutfitFolder.value = savedFolder;', app_script)
         save_garment = app_script.split(
             "const saveCurrentClosetGarment = async () => {", 1
         )[1].split("const setCustomGarmentPreview", 1)[0]
@@ -245,22 +635,201 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('actions.append(deleteButton, useButton);', app_script)
         self.assertIn('card.append(name, actions);', app_script)
         self.assertIn("const deleteClosetGarment = async id => {", app_script)
-        self.assertIn(
-            "Al eliminarla, también se eliminarán esos conjuntos.",
-            app_script,
+        self.assertIn("Se conservaron los conjuntos asociados", app_script)
+        custom_garment_form = closet.split(
+            'id="closet-garment-title"', 1
+        )[1].split("</section>", 1)[0]
+        self.assertLess(
+            custom_garment_form.index("Nombre de la prenda"),
+            custom_garment_form.index("Tomar foto"),
         )
         self.assertLess(
-            closet.index("Nombre de la prenda"),
-            closet.index("Tomar foto"),
-        )
-        self.assertLess(
-            closet.index("Tipo de prenda"),
-            closet.index("Tomar foto"),
+            custom_garment_form.index("Tipo de prenda"),
+            custom_garment_form.index("Tomar foto"),
         )
         self.assertLess(
             closet.index("Tomar foto"),
             closet.index("Elegir foto"),
         )
+
+    def test_create_closet_outfit_button_opens_dialog_next_to_saved_outfits(self):
+        page = renderizar_pagina({"view": "try-on"})
+        closet = page.split('data-try-on-tab-panel="closet"', 1)[1]
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+
+        try_button = closet.index(
+            'data-vton-custom-generate disabled>Probar mi prenda</button>'
+        )
+        saved_outfits_button = closet.index(
+            'data-vton-open-saved-outfits="closet"'
+        )
+        create_outfit_button = closet.index(
+            'data-vton-closet-outfit-open aria-haspopup="dialog" '
+            'aria-controls="vton-closet-outfit-dialog">Crear conjunto</button>'
+        )
+        self.assertLess(try_button, create_outfit_button)
+        self.assertLess(create_outfit_button, saved_outfits_button)
+        self.assertIn('data-vton-closet-outfit-dialog', closet)
+        self.assertIn('data-vton-closet-outfit-form', closet)
+        self.assertIn('data-vton-closet-outfit-name', closet)
+        self.assertIn('data-vton-closet-outfit-options="upper_body"', closet)
+        self.assertIn('data-vton-closet-outfit-options="lower_body"', closet)
+        self.assertIn('data-vton-closet-outfit-options="dresses"', closet)
+        self.assertIn('data-vton-closet-outfit-occasion', closet)
+        self.assertIn('data-vton-closet-outfit-weather', closet)
+        self.assertIn('data-vton-closet-outfit-folder', closet)
+        self.assertIn('data-vton-closet-outfit-close', closet)
+        self.assertIn('data-vton-closet-outfit-cancel', closet)
+        self.assertIn('data-vton-closet-outfit-try-on disabled', closet)
+        self.assertIn('data-vton-closet-outfit-save disabled', closet)
+        self.assertIn("exactamente una prenda superior y una inferior", closet)
+        self.assertIn(
+            'tryOnClosetOutfitOpen?.addEventListener("click"',
+            app_script,
+        )
+        self.assertIn(
+            'tryOnClosetOutfitTryOnButton?.addEventListener("click"',
+            app_script,
+        )
+        self.assertIn("tryOnClosetOutfitDialog?.showModal();", app_script)
+
+    def test_selected_saved_upper_and_lower_garments_can_be_tried_together(self):
+        page = renderizar_pagina({"view": "try-on"})
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        try_button_handler = app_script.split(
+            'tryOnCustomGenerateButton?.addEventListener("click", () => {',
+            1,
+        )[1].split(
+            'tryOnClosetOutfitTryOnButton?.addEventListener("click"',
+            1,
+        )[0]
+
+        self.assertIn(
+            "Usa + para seleccionar una prenda superior y una inferior",
+            page,
+        )
+        self.assertIn("selectedClosetOutfitGarmentIds()", try_button_handler)
+        self.assertIn('garment.category === "upper_body"', try_button_handler)
+        self.assertIn('garment.category === "lower_body"', try_button_handler)
+        self.assertIn("runCustomGarmentTryOn(", try_button_handler)
+        self.assertIn("selectedGarments.map(garment => ({", try_button_handler)
+        self.assertIn("file: new File(", try_button_handler)
+
+    def test_saved_outfits_are_independent_and_closet_garments_sort_by_name(self):
+        page = renderizar_pagina({"view": "try-on"})
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('data-vton-open-saved-outfits="store"', page)
+        self.assertIn('data-vton-saved-outfit-count="store"', page)
+        self.assertIn('data-vton-open-saved-outfits="closet"', page)
+        self.assertIn('data-vton-saved-outfit-count="closet"', page)
+        self.assertIn('source: "store"', app_script)
+        self.assertIn('source: "closet"', app_script)
+        self.assertIn(
+            "outfit => outfit.source === activeSavedOutfitSource",
+            app_script,
+        )
+        self.assertIn("closetGarmentNameCollator.compare", app_script)
+
+        delete_handler = app_script.split(
+            'deleteButton.textContent = "-";', 1
+        )[1].split('actions.append(deleteButton, useButton);', 1)[0]
+        self.assertNotIn("persistSavedOutfits(", delete_handler)
+        self.assertNotIn("window.confirm(", delete_handler)
+        self.assertIn("Se conservaron los conjuntos asociados", delete_handler)
+
+    def test_existing_closet_outfits_can_add_garments_without_duplicate(self):
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        edit_action = app_script.split(
+            'editButton.textContent = "Agregar prendas";',
+            1,
+        )[1].split(
+            'const loadButton = document.createElement("button");',
+            1,
+        )[0]
+        closet_submit = app_script.split(
+            'tryOnClosetOutfitForm?.addEventListener("submit", async event =>',
+            1,
+        )[1].split(
+            'tryOnClosetOutfitOpen?.addEventListener("click"',
+            1,
+        )[0]
+        update_helper = app_script.split(
+            "const updateSavedClosetOutfit = async outfit =>",
+            1,
+        )[1].split("const createSavedOutfitFolder = async folder =>", 1)[0]
+
+        self.assertIn("editingSavedClosetOutfitId = outfit.id;", edit_action)
+        self.assertIn("outfit.garments.map(garment => garment.id)", edit_action)
+        self.assertIn("tryOnClosetOutfitDialog?.showModal();", edit_action)
+        self.assertIn("if (isEditing)", closet_submit)
+        self.assertIn("await updateSavedClosetOutfit(outfit);", closet_submit)
+        self.assertIn("await persistSavedOutfit(outfit);", closet_submit)
+        self.assertIn('.from("user_saved_outfits")\n      .update({', update_helper)
+        self.assertIn(".eq(\"user_id\", account.user.id)", update_helper)
+        self.assertIn(".eq(\"id\", outfit.id)", update_helper)
+
+    def test_saving_outfit_closes_store_and_closet_dialogs(self):
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        store_submit = app_script.split(
+            'tryOnSaveOutfitForm?.addEventListener("submit", async event =>',
+            1,
+        )[1].split(
+            'tryOnClosetOutfitForm?.addEventListener("submit", async event =>',
+            1,
+        )[0]
+        closet_submit = app_script.split(
+            'tryOnClosetOutfitForm?.addEventListener("submit", async event =>',
+            1,
+        )[1].split(
+            'tryOnClosetOutfitOpen?.addEventListener("click"',
+            1,
+        )[0]
+
+        self.assertLess(
+            store_submit.index("await persistSavedOutfit(outfit);"),
+            store_submit.index("tryOnSaveOutfitDialog?.close();"),
+        )
+        self.assertLess(
+            closet_submit.index("await persistSavedOutfit(outfit);"),
+            closet_submit.index("tryOnClosetOutfitDialog?.close();"),
+        )
+        self.assertIn("tryOnCustomStatus.textContent", closet_submit)
+
+    def test_saved_outfits_and_garments_sync_by_account_and_profile(self):
+        project = Path(__file__).resolve().parents[1]
+        app_script = (project / "web" / "app.js").read_text(encoding="utf-8")
+        schema = (project / "supabase" / "schema.sql").read_text(encoding="utf-8")
+
+        self.assertIn('from("user_saved_outfits")', app_script)
+        self.assertIn('from("user_saved_outfit_folders")', app_script)
+        self.assertIn('from("user_saved_garments")', app_script)
+        self.assertIn("profile_id: account.profileId", app_script)
+        self.assertIn("syncSavedClosetGarmentsForUser(account)", app_script)
+        self.assertIn("image_path: savedGarment.image_path", app_script)
+        self.assertNotIn('localStorage.getItem("calce-saved-outfits")', app_script)
+        self.assertNotIn('localStorage.getItem("calce-saved-outfit-folders")', app_script)
+        self.assertIn("create table if not exists public.user_saved_garments", schema)
+        self.assertIn("create table if not exists public.user_saved_outfit_folders", schema)
+        self.assertIn("create table if not exists public.user_saved_outfits", schema)
+        self.assertIn("alter table public.user_saved_garments enable row level security", schema)
+        self.assertIn("alter table public.user_saved_outfit_folders enable row level security", schema)
+        self.assertIn(
+            "profile_id uuid references public.user_calce_photos (id) on delete set null",
+            schema,
+        )
+        self.assertIn("alter table public.user_saved_outfits enable row level security", schema)
+        self.assertIn("profiles.user_id = (select auth.uid())", schema)
 
     def test_virtual_try_on_product_search_returns_catalog_matches(self):
         server = self.start_server()
@@ -420,6 +989,26 @@ class DeploymentTests(unittest.TestCase):
         for excluded_type in ("Ropa interior", "Ropa de playa", "Ropa"):
             self.assertNotIn(f">{excluded_type}</option>", type_filter)
 
+    def test_catalog_budget_and_result_format_appear_in_filters(self):
+        page = renderizar_pagina({
+            "view": "catalog",
+            "budget": "55000",
+            "budget_format": "outfits",
+        })
+
+        self.assertIn("Presupuesto total (CLP)", page)
+        self.assertIn('data-catalog-budget value="55000"', page)
+        self.assertIn(
+            '<option value="outfits" selected>Conjuntos (superior + inferior)</option>',
+            page,
+        )
+        self.assertIn('class="garment-catalog showing-budget-outfits"', page)
+        self.assertIn('<input type="hidden" name="budget" value="55000">', page)
+        self.assertIn(
+            '<input type="hidden" name="budget_format" value="outfits">',
+            page,
+        )
+
     def test_virtual_try_on_resolves_saved_products_by_url(self):
         server = self.start_server()
         product = next(
@@ -531,6 +1120,24 @@ class DeploymentTests(unittest.TestCase):
             panel.index("data-vton-result"),
             panel.index("data-vton-product-list"),
         )
+
+    def test_try_on_person_photos_fit_inside_both_photo_frames(self):
+        styles = (
+            Path(__file__).resolve().parents[1] / "web" / "styles.css"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            ".try-on-person > [data-vton-person-preview] "
+            "{ height: clamp(240px, 42vw, 420px);",
+            styles,
+        )
+        self.assertIn(
+            ".try-on-closet-person-photo > [data-vton-closet-person-preview] "
+            "{ height: clamp(240px, 32vw, 340px);",
+            styles,
+        )
+        self.assertIn("object-fit: contain;", styles)
+        self.assertIn("object-position: center;", styles)
 
     def test_my_garments_uses_the_photo_selected_in_tu_calce(self):
         app_script = (
@@ -739,6 +1346,104 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(garments["top_garment"][0], "my-top-garment.jpg")
         self.assertEqual(garments["top_garment"][2], "image/jpeg")
         self.assertTrue(garments["top_garment"][1].startswith(b"\xff\xd8"))
+
+    def test_virtual_try_on_combines_saved_upper_and_lower_garments(self):
+        server = self.start_server()
+        person_image = _jpeg_fixture(320, 420)
+        upper_image = _jpeg_fixture(420, 520)
+        lower_image = _jpeg_fixture(520, 420)
+        request = Request(
+            f"http://127.0.0.1:{server.server_port}/api/try-on",
+            data=json.dumps(
+                {
+                    "person_image_base64": base64.b64encode(
+                        person_image
+                    ).decode("ascii"),
+                    "garments": [
+                        {
+                            "category": "upper_body",
+                            "image_base64": base64.b64encode(
+                                upper_image
+                            ).decode("ascii"),
+                        },
+                        {
+                            "category": "lower_body",
+                            "image_base64": base64.b64encode(
+                                lower_image
+                            ).decode("ascii"),
+                        },
+                    ],
+                    "provider": "automatic",
+                }
+            ).encode("utf-8"),
+            headers={
+                "Authorization": "Bearer supabase-access-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+
+        with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
+                patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "publishable-key"), \
+                patch("web.servidor.RAPIDAPI_KEY", "rapidapi-secret"), \
+                patch(
+                    "web.servidor._supabase_user_for_token",
+                    return_value={"id": "user-123"},
+                ), \
+                patch(
+                    "web.servidor._rapidapi_try_on_with_garments",
+                    return_value={
+                        "result_image_url": "https://images.example/result.jpg"
+                    },
+                ) as try_on:
+            with urlopen(request) as response:
+                data = json.loads(response.read())
+
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(data["detail"], "Resultado Probador (Try on Clothes Pro)")
+        person, garments = try_on.call_args.args
+        self.assertTrue(person.startswith(b"\xff\xd8"))
+        self.assertEqual(set(garments), {"top_garment", "bottom_garment"})
+        self.assertEqual(garments["top_garment"][0], "my-top-garment.jpg")
+        self.assertEqual(garments["bottom_garment"][0], "my-bottom-garment.jpg")
+        self.assertTrue(garments["top_garment"][1].startswith(b"\xff\xd8"))
+        self.assertTrue(garments["bottom_garment"][1].startswith(b"\xff\xd8"))
+
+    def test_virtual_try_on_rejects_duplicate_categories_in_a_custom_pair(self):
+        server = self.start_server()
+        image = base64.b64encode(_jpeg_fixture()).decode("ascii")
+        request = Request(
+            f"http://127.0.0.1:{server.server_port}/api/try-on",
+            data=json.dumps(
+                {
+                    "person_image_base64": image,
+                    "garments": [
+                        {"category": "upper_body", "image_base64": image},
+                        {"category": "upper_body", "image_base64": image},
+                    ],
+                }
+            ).encode("utf-8"),
+            headers={
+                "Authorization": "Bearer supabase-access-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+
+        with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
+                patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "publishable-key"), \
+                patch(
+                    "web.servidor._supabase_user_for_token",
+                    return_value={"id": "user-123"},
+                ):
+            with self.assertRaises(HTTPError) as response:
+                urlopen(request)
+
+        self.assertEqual(response.exception.code, 400)
+        self.assertIn(
+            "exactamente una prenda superior y una inferior",
+            response.exception.read().decode("utf-8"),
+        )
 
     def test_virtual_try_on_routes_user_garment_to_selected_provider(self):
         server = self.start_server()

@@ -1,5 +1,6 @@
 import unittest
 import json
+from bisect import bisect_right
 from math import isfinite
 from html import escape
 from pathlib import Path
@@ -329,7 +330,10 @@ class ExcelCatalogTests(unittest.TestCase):
             page.split("data-alternative-carousel", 1)[0].count("data-carousel-card"),
             1,
         )
-        self.assertIn('class="recommend-badge verdict tight">Podría quedar estrecha', page)
+        self.assertIn(
+            'class="recommend-badge verdict tight" hidden>Podría quedar estrecha',
+            page,
+        )
         self.assertIn('<summary>Ver por qué y comparar medidas</summary>', page)
         self.assertIn("podría quedar estrecha", page.lower())
         self.assertIn("las holguras de cintura (0.0 cm) y cadera (0.0 cm) quedan", page)
@@ -375,6 +379,87 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertGreater(
             page.index("data-vton-saved-outfits-dialog"),
             page.index("data-vton-custom-status"),
+        )
+
+    def test_saved_outfit_cards_are_collapsible_without_a_tooltip(self):
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+        render = app_script.split(
+            "const renderSavedOutfits = () => {",
+            1,
+        )[1].split("updateSavedOutfitCount();", 1)[0]
+
+        self.assertIn('products.className = "saved-outfit-preview";', app_script)
+        self.assertIn(
+            'products.classList.add("saved-outfit-preview-images");',
+            app_script,
+        )
+        self.assertIn('image.className = "saved-outfit-preview-image";', app_script)
+        self.assertIn('image.referrerPolicy = "no-referrer";', app_script)
+        self.assertIn('image.src = imageUrl;', app_script)
+        self.assertIn('document.createElement("details")', render)
+        self.assertIn('document.createElement("summary")', render)
+        self.assertIn("card.open = expandedSavedOutfitIds.has(outfit.id);", render)
+        self.assertIn('card.addEventListener("toggle"', render)
+        self.assertNotIn('products.setAttribute("role", "tooltip");', render)
+        self.assertNotIn('title.setAttribute("aria-describedby", products.id);', render)
+        self.assertIn("display: grid;", styles.split(
+            ".saved-outfit-card ul.saved-outfit-preview {", 1
+        )[1].split("}", 1)[0])
+        self.assertNotIn(".saved-outfit-card:hover ul.saved-outfit-preview", styles)
+        self.assertNotIn(".saved-outfit-card-title:focus ~ ul.saved-outfit-preview", styles)
+        self.assertNotIn(".saved-outfit-card:focus-within ul.saved-outfit-preview", styles)
+        self.assertIn(".saved-outfit-card-title::before", styles)
+        self.assertIn(
+            '.saved-outfit-card[open] > .saved-outfit-card-title::before',
+            styles,
+        )
+        self.assertIn(".saved-outfit-preview-image-item", styles)
+        self.assertIn(".saved-outfit-preview-image {", styles)
+
+    def test_saved_outfit_pieces_can_be_removed_individually(self):
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+        removal = app_script.split(
+            "const removeSavedOutfitPiece = async (outfit, piece) =>",
+            1,
+        )[1].split("const renderSavedOutfits = () =>", 1)[0]
+
+        self.assertIn('removePieceButton.textContent = "-";', app_script)
+        self.assertIn(
+            "removePieceButton.disabled = pieceCount <= 1;",
+            app_script,
+        )
+        self.assertIn("product.product_url !== piece.product_url", removal)
+        self.assertIn("garment.id !== piece.id", removal)
+        self.assertIn('.from("user_saved_outfits")\n      .update({', removal)
+        self.assertIn('.eq("user_id", account.user.id)', removal)
+        self.assertIn('.eq("id", outfit.id)', removal)
+        self.assertIn(
+            "Cada conjunto debe conservar al menos una prenda.",
+            removal,
+        )
+        self.assertIn(".saved-outfit-piece-remove:disabled", styles)
+
+    def test_saved_garments_keep_image_and_category_when_rendered(self):
+        page = renderizar_pagina({"view": "try-on"})
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('value="upper_body"', page)
+        self.assertIn('value="lower_body"', page)
+        self.assertIn('value="dresses"', page)
+        self.assertIn(
+            'const category = tryOnCustomGarmentCategory?.value || "upper_body";',
+            app_script,
+        )
+        self.assertIn("category,\n        image,", app_script)
+        self.assertIn(
+            "garment.category === category.value && garment.in_wardrobe",
+            app_script,
+        )
+        self.assertIn(
+            "const imageUrl = savedClosetGarmentImageUrls.get(garment.id);",
+            app_script,
         )
 
     def test_page_renders_complete_sortable_and_selectable_catalog(self):
@@ -643,9 +728,77 @@ class ExcelCatalogTests(unittest.TestCase):
 
         self.assertIn('params.set("store", storeFilter.value)', app_script)
         self.assertIn(
-            '"search", "store", "type", "size", "brand", "min_price", "max_price",',
+            '"search", "store", "type", "size", "brand", "min_price", "max_price",\n'
+            '        "budget",',
             app_script,
         )
+        self.assertIn('params.set("budget", budgetFilter.value)', app_script)
+
+    def test_catalog_budget_shows_individual_items_or_affordable_outfits(self):
+        budget = 55_000
+        upper_prices = sorted(
+            product.precio_clp
+            for product in CATALOG_PRODUCTS
+            if servidor._virtual_try_on_category(product) == "upper_body"
+            and servidor._normalize_search_text(product.tipo_prenda)
+            not in servidor.BUDGET_OUTFIT_EXCLUDED_UPPER_TYPES
+            and product.precio_clp is not None
+        )
+        lower_prices = sorted(
+            product.precio_clp
+            for product in CATALOG_PRODUCTS
+            if servidor._virtual_try_on_category(product) == "lower_body"
+            and product.precio_clp is not None
+        )
+        expected_outfits = sum(
+            bisect_right(lower_prices, budget - price)
+            for price in upper_prices
+        )
+
+        outfits = _catalog_page_data({
+            "budget": str(budget),
+            "budget_format": "outfits",
+        })
+        outfit_totals = [
+            int(value)
+            for value in re.findall(
+                r'data-catalog-budget-total="(\d+)"',
+                outfits["cards"],
+            )
+        ]
+        individual_count = sum(
+            product.precio_clp is not None and product.precio_clp <= budget
+            for product in CATALOG_PRODUCTS
+        )
+        individuals = _catalog_page_data({"budget": str(budget)})
+
+        self.assertEqual(outfits["item_unit"], "sets")
+        self.assertEqual(outfits["total"], expected_outfits)
+        self.assertEqual(
+            len(outfit_totals),
+            min(expected_outfits, servidor.CATALOG_PAGE_SIZE),
+        )
+        self.assertEqual(outfit_totals, sorted(outfit_totals))
+        self.assertTrue(all(total <= budget for total in outfit_totals))
+        self.assertNotIn("data-catalog-card", outfits["cards"])
+        self.assertEqual(individuals["item_unit"], "products")
+        self.assertEqual(individuals["total"], individual_count)
+        self.assertTrue(
+            all(
+                int(price) <= budget
+                for price in re.findall(
+                    r'data-catalog-price="(\d+)"',
+                    individuals["cards"],
+                )
+            )
+        )
+
+    def test_catalog_set_format_requires_a_budget(self):
+        data = _catalog_page_data({"budget_format": "outfits"})
+
+        self.assertEqual(data["total"], 0)
+        self.assertEqual(data["cards"], "")
+        self.assertIn("Ingresa un presupuesto", data["result_text"])
 
     def test_try_on_recommendation_selections_feed_the_try_on_list(self):
         page = renderizar_pagina({"view": "try-on"})
@@ -669,6 +822,45 @@ class ExcelCatalogTests(unittest.TestCase):
             app_script,
         )
         self.assertIn("renderTryOnProductOptions(\n        savedProducts,", app_script)
+
+    def test_try_on_recommendations_allow_direct_selection_and_full_carousel(self):
+        page = renderizar_pagina({"view": "try-on"})
+        recommendations = page.split(
+            'data-try-on-recommendations-outfits', 1
+        )[1].split("</section>", 1)[0]
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('data-try-on-recommendations-previous', page)
+        self.assertIn('data-try-on-recommendations-next', page)
+        self.assertIn("data-cart-add", recommendations)
+        self.assertIn("data-favorite-toggle", recommendations)
+        self.assertIn('event.target.closest("[data-cart-add]")', app_script)
+        self.assertIn('event.target.closest("[data-favorite-toggle]")', app_script)
+        self.assertIn(
+            "const isTryOnRecommendation = Boolean(",
+            app_script,
+        )
+        self.assertIn(
+            'item.dataset.catalogStore !== "Vestua" && !isTryOnRecommendation',
+            app_script,
+        )
+        self.assertIn(
+            "activeTryOnRecommendations = tryOnRecommendationCards;",
+            app_script,
+        )
+        self.assertIn(
+            "tryOnRecommendationPrevious.disabled = pageCount <= 1;",
+            app_script,
+        )
+
+    def test_try_on_recommendation_tooltip_cannot_block_clicks(self):
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('tooltip.style.pointerEvents = "none";', app_script)
+        self.assertIn(
+            'imageLink.addEventListener("click", hideTryOnGarmentTooltip);',
+            app_script,
+        )
 
     def test_try_on_recommendations_show_fit_badges_only_with_measurements(self):
         page_without_measurements = renderizar_pagina({"view": "try-on"})
@@ -1048,6 +1240,15 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn("user_calce_photos_user_name_unique_idx", schema)
         self.assertIn("alter table public.user_calce_photos enable row level security", schema)
         self.assertIn("Users can read their own Calce photos", schema)
+        self.assertIn("default_calce_photo_id: photo.id", app_script)
+        self.assertIn("...userMetadata,", app_script)
+        self.assertIn(
+            'card.className = "saved-calce-profile-card saved-calce-profile-create";',
+            app_script,
+        )
+        self.assertIn('card.href = "/?view=home";', app_script)
+        self.assertIn(".saved-calce-profile-default-button", styles)
+        self.assertIn(".saved-calce-profile-create-icon", styles)
 
     def test_home_wizard_is_embedded_in_page_not_a_floating_dialog(self):
         page = renderizar_pagina({})
@@ -1548,6 +1749,139 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('window.addEventListener("matices:restore-photo"', app_script)
         self.assertNotIn("service_role", schema)
 
+    def test_sign_up_requires_a_strong_password(self):
+        page = renderizar_pagina({})
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('data-password-policy hidden', page)
+        self.assertIn("al menos 8 caracteres, una mayúscula, un número", page)
+        self.assertIn(
+            r"(?=.*[A-ZÁÉÍÓÚÜÑ])(?=.*\d)(?=.*[!”#$%&\/()=?¡.:;])(?=[\s\S]{8})",
+            app_script,
+        )
+        self.assertIn('authMode === "sign-up" && !hasValidSignUpPassword(password)', app_script)
+
+    def test_sign_in_offers_password_recovery_and_update(self):
+        page = renderizar_pagina({"view": "account", "auth_mode": "sign-in"})
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+
+        self.assertIn(
+            "data-supabase-password-reset>¿Olvidaste tu contraseña?</button>",
+            page,
+        )
+        self.assertIn(
+            'data-supabase-update-password hidden>Guardar nueva contraseña',
+            page,
+        )
+        self.assertRegex(page, r'data-supabase-password-recovery\s+hidden')
+        self.assertIn('id="supabase-recovery-email" type="email"', page)
+        self.assertIn('id="supabase-recovery-password" type="password"', page)
+        self.assertIn(
+            'id="supabase-recovery-password-confirm" type="password"',
+            page,
+        )
+        self.assertIn('data-supabase-send-password-reset', page)
+        self.assertIn(
+            ".supabase-password-recovery "
+            "[data-supabase-recovery-password-fields][hidden]",
+            styles,
+        )
+        self.assertIn("auth.resetPasswordForEmail(email", app_script)
+        self.assertIn('error?.code === "over_email_send_rate_limit"', app_script)
+        self.assertIn(
+            "Supabase limitó el envío de correos de recuperación.",
+            app_script,
+        )
+        self.assertIn("passwordResetRequestMode = true;", app_script)
+        self.assertIn('searchParams.set("auth_action", "update-password")', app_script)
+        self.assertIn('event === "PASSWORD_RECOVERY"', app_script)
+        self.assertIn("auth.updateUser({ password })", app_script)
+        self.assertIn("recoveryEmail.toLowerCase()", app_script)
+        self.assertIn('scope: "local"', app_script)
+        self.assertIn(
+            "Contraseña actualizada. Inicia sesión con tu nueva contraseña.",
+            app_script,
+        )
+        self.assertIn(
+            "if (!passwordRecoveryMode || !signedInUser?.id || !supabaseClient)",
+            app_script,
+        )
+
+    def test_checkout_is_gated_for_signed_out_customers(self):
+        page = renderizar_pagina({"view": "checkout"})
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+        cart_link = page.split('<a class="cart-link"', 1)[1].split("</a>", 1)[0]
+
+        self.assertIn('data-checkout-auth-required>', page)
+        self.assertIn('data-checkout-auth-sign-in', page)
+        self.assertIn('data-checkout-form hidden', page)
+        self.assertIn(" hidden", cart_link)
+        self.assertIn(".cart-link[hidden]", styles)
+        self.assertIn("if (cartNavigationLink) cartNavigationLink.hidden = !user;", app_script)
+        self.assertIn("if (checkoutForm) checkoutForm.hidden = !user;", app_script)
+        self.assertIn('data-cart-checkout hidden', page)
+        self.assertIn('data-cart-sign-in', page)
+        self.assertIn("if (cartCheckoutLink) cartCheckoutLink.hidden = !user;", app_script)
+        self.assertIn("if (cartSignInLink) cartSignInLink.hidden = Boolean(user);", app_script)
+        self.assertIn("setCalceBadgeVisibility(Boolean(user));", app_script)
+        self.assertIn("if (!signedInUser?.id)", app_script)
+        self.assertIn('cartCheckoutLink?.addEventListener("click"', app_script)
+
+    def test_adding_to_cart_requires_sign_in(self):
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        add_button_handler = app_script.split(
+            'document.addEventListener("click", async event => {', 1
+        )[1].split("const removeButton =", 1)[0]
+        bulk_add_handler = app_script.split(
+            'window.addEventListener("calce:add-to-cart", event => {', 1
+        )[1].split('window.addEventListener("storage"', 1)[0]
+        try_on_add_handler = app_script.split(
+            'tryOnCartChoiceConfirmButton?.addEventListener("click", async () => {', 1
+        )[1].split('tryOnPaymentYesButton?.addEventListener', 1)[0]
+
+        self.assertIn("await window.calceAuthStateReady", add_button_handler)
+        self.assertIn("openSignInPage();", add_button_handler)
+        self.assertIn("if (!window.calceAuthenticated)", bulk_add_handler)
+        self.assertIn("detail.requiresAuthentication = true;", bulk_add_handler)
+        self.assertIn("if (!await window.calceAuthStateReady)", try_on_add_handler)
+        self.assertIn("openSignInPage();", try_on_add_handler)
+
+    def test_checkout_clears_cart_and_returns_home_after_confirmation(self):
+        checkout_page = renderizar_pagina({"view": "checkout"})
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        checkout_submit_handler = app_script.split(
+            'checkoutForm?.addEventListener("submit"', 1
+        )[1].split('cartCheckoutLink?.addEventListener', 1)[0]
+        clear_cart = 'window.dispatchEvent(new Event("calce:clear-shopping-cart"));'
+        return_home = 'window.location.assign("/?view=storefront");'
+        show_success = "orderSuccessDialog.showModal();"
+
+        self.assertIn("data-order-success-dialog", checkout_page)
+        self.assertIn("Su pedido se ha procesado con éxito", checkout_page)
+        self.assertIn("data-order-success-close", checkout_page)
+        self.assertIn(clear_cart, checkout_submit_handler)
+        self.assertIn(show_success, checkout_submit_handler)
+        self.assertNotIn("setTimeout", checkout_submit_handler)
+        self.assertIn(return_home, checkout_submit_handler)
+        self.assertLess(
+            checkout_submit_handler.index(clear_cart),
+            checkout_submit_handler.index(show_success),
+        )
+        self.assertLess(
+            checkout_submit_handler.index("Pedido de demostración listo"),
+            checkout_submit_handler.index(clear_cart),
+        )
+        self.assertLess(
+            checkout_submit_handler.index(show_success),
+            checkout_submit_handler.index("data-order-success-close"),
+        )
+        self.assertLess(
+            checkout_submit_handler.index(show_success),
+            checkout_submit_handler.index(return_home),
+        )
+
     def test_profile_and_try_on_panels_include_account_and_product_flow(self):
         profile_page = renderizar_pagina({"view": "profile"})
         try_on_page = renderizar_pagina({"view": "try-on"})
@@ -1892,11 +2226,16 @@ class ExcelCatalogTests(unittest.TestCase):
             partial_measurements["cards"],
         )
         self.assertIn('class="catalog-fit-badge', complete_measurements["cards"])
+        self.assertRegex(
+            complete_measurements["cards"],
+            r'class="catalog-fit-badge [^"]+" hidden>',
+        )
 
     def test_catalog_without_fit_measurements_offers_form_in_filters(self):
         catalog_page = renderizar_pagina(
             {"view": "catalog", "preference": "loose"}
         )
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
 
         filter_dialog_start = catalog_page.index(
             'data-catalog-filters-dialog'
@@ -1912,6 +2251,15 @@ class ExcelCatalogTests(unittest.TestCase):
             '<details class="catalog-filter-section catalog-measurement-section">'
             '<summary>Medidas corporales</summary>',
             filter_dialog,
+        )
+        self.assertIn(
+            '<details class="catalog-filter-section" '
+            'data-catalog-type-filter-section><summary>Tipo de prenda</summary>',
+            filter_dialog,
+        )
+        self.assertIn(
+            "if (typeFilterSection) typeFilterSection.open = false;",
+            app_script,
         )
         self.assertIn(
             'class="catalog-measurement-prompt"',
@@ -2135,9 +2483,10 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('href="/?view=cart" aria-current="page"', cart_page)
         self.assertIn('id="cart-panel" data-page-panel="cart"', cart_page)
         self.assertIn(
-            'href="/?view=checkout" data-cart-checkout>Confirmar Pago</a>',
+            'href="/?view=checkout" data-cart-checkout hidden>Confirmar Pago</a>',
             cart_page,
         )
+        self.assertIn('data-cart-sign-in>Inicia sesión para pagar</a>', cart_page)
         self.assertIn("ni se procesan pagos", cart_page)
         self.assertNotIn("data-cart-confirmation", cart_page)
         self.assertIn(
@@ -2452,7 +2801,7 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn("H&amp;M", alternative_section)
         self.assertIn("data-alternative-carousel", page)
         alternative_cards = re.findall(
-            r'class="recommend-badge verdict [^"]+">(.*?)</span>',
+            r'class="recommend-badge verdict [^"]+" hidden>(.*?)</span>',
             alternative_section,
         )
         self.assertTrue(alternative_cards)

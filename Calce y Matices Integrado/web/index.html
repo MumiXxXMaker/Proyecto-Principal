@@ -8,7 +8,7 @@
   <meta name="supabase-publishable-key" content="{supabase_publishable_key}">
   <title>Calce Wardrobe</title>
   <link rel="icon" type="image/png" href="/assets/calce-isotipo.png">
-  <link rel="stylesheet" href="/styles.css?v=ui-sin-espera-1">
+  <link rel="stylesheet" href="/styles.css?v=saved-outfit-collapsible-1">
 </head>
 <body>
   <header><div class="wrap nav">
@@ -27,7 +27,7 @@
       <a id="info-link" href="{info_tab_url}"{info_link_current}>Info</a>
     </nav>
     <div class="nav-actions">
-      <a class="cart-link" href="{cart_tab_url}"{cart_link_current}
+      <a class="cart-link" href="{cart_tab_url}"{cart_link_current} hidden
         aria-label="Carrito de compras" title="Carrito de compras">
         <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
           <path d="M3 4h2l2.2 11.1a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 1.9-1.4L22 9H7"/>
@@ -300,6 +300,10 @@
                     aria-controls="supabase-password" aria-label="Mostrar contraseña"
                     aria-pressed="false">Mostrar</button>
                 </div>
+                <p class="supabase-password-policy" data-password-policy hidden>
+                  Usa al menos 8 caracteres, una mayúscula, un número y un carácter especial
+                  (!”#$%&amp;/()=?¡.:;).
+                </p>
               </div>
               <div class="supabase-password-field supabase-confirm-password" hidden>
                 <label for="supabase-password-confirm">Confirmar contraseña</label>
@@ -323,12 +327,76 @@
               <button class="supabase-auth-tab" type="button"
                 data-auth-mode="sign-up" aria-pressed="false">Crear cuenta</button>
             </div>
-            <div class="supabase-auth-actions">
+            <div class="supabase-auth-actions" data-supabase-auth-actions>
               <button class="matices-button matices-button-primary" type="button"
                 data-supabase-sign-in>Iniciar sesión</button>
               <button class="matices-button matices-button-primary" type="button"
                 data-supabase-sign-up hidden>Crear cuenta</button>
+              <button class="supabase-password-reset" type="button"
+                data-supabase-password-reset>¿Olvidaste tu contraseña?</button>
             </div>
+            <section class="supabase-email-confirmation"
+              data-supabase-email-confirmation hidden
+              aria-labelledby="supabase-email-confirmation-title">
+              <h2 id="supabase-email-confirmation-title">Confirma tu correo</h2>
+              <p>Enviamos un enlace de confirmación a
+                <strong data-supabase-email-confirmation-address></strong>.</p>
+              <p>Pulsa el enlace del correo para confirmar tu cuenta.</p>
+              <div class="supabase-email-confirmation-actions">
+                <button class="matices-button matices-button-primary" type="button"
+                  data-supabase-resend-email-confirmation>Reenviar enlace</button>
+                <button class="supabase-password-reset" type="button"
+                  data-supabase-cancel-email-confirmation>Volver</button>
+              </div>
+            </section>
+            <section class="supabase-password-recovery" data-supabase-password-recovery
+              hidden aria-labelledby="supabase-password-recovery-title">
+              <h2 id="supabase-password-recovery-title"
+                data-supabase-password-recovery-title>Recuperar contraseña</h2>
+              <p data-supabase-password-recovery-description>
+                Ingresa tu correo para recibir un enlace de recuperación.
+              </p>
+              <label for="supabase-recovery-email">Correo electrónico
+                <input id="supabase-recovery-email" type="email" autocomplete="email"
+                  placeholder="tu@correo.com" required disabled>
+              </label>
+              <div data-supabase-recovery-password-fields hidden>
+                <div class="supabase-password-field">
+                  <label for="supabase-recovery-password">Nueva contraseña</label>
+                  <div class="supabase-password-control">
+                    <input id="supabase-recovery-password" type="password"
+                      autocomplete="new-password" placeholder="Mínimo 8 caracteres"
+                      minlength="8" required disabled>
+                    <button class="supabase-password-toggle" type="button"
+                      data-password-toggle="supabase-recovery-password"
+                      aria-controls="supabase-recovery-password"
+                      aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+                  </div>
+                  <p class="supabase-password-policy" data-recovery-password-policy>
+                    Usa al menos 8 caracteres, una mayúscula, un número y un carácter especial
+                    (!”#$%&amp;/()=?¡.:;).
+                  </p>
+                </div>
+                <div class="supabase-password-field">
+                  <label for="supabase-recovery-password-confirm">Confirmar contraseña</label>
+                  <div class="supabase-password-control">
+                    <input id="supabase-recovery-password-confirm" type="password"
+                      autocomplete="new-password" placeholder="Repite tu contraseña"
+                      minlength="8" required disabled>
+                    <button class="supabase-password-toggle" type="button"
+                      data-password-toggle="supabase-recovery-password-confirm"
+                      aria-controls="supabase-recovery-password-confirm"
+                      aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+                  </div>
+                </div>
+              </div>
+              <button class="matices-button matices-button-primary" type="button"
+                data-supabase-send-password-reset hidden>Enviar enlace de recuperación</button>
+              <button class="matices-button matices-button-primary" type="button"
+                data-supabase-update-password hidden>Guardar nueva contraseña</button>
+              <button class="supabase-password-reset" type="button"
+                data-supabase-cancel-password-recovery>Volver a Iniciar sesión</button>
+            </section>
           </div>
           <p id="supabase-auth-status" role="status" aria-live="polite"></p>
         </section>
@@ -388,7 +456,10 @@
             <p><span>Productos</span><strong data-cart-item-count>0</strong></p>
             <p><span>Total referencial</span><strong data-cart-total>—</strong></p>
             <a class="matices-button matices-button-primary"
-              href="/?view=checkout" data-cart-checkout>Confirmar Pago</a>
+              href="/?view=checkout" data-cart-checkout hidden>Confirmar Pago</a>
+            <a class="matices-button matices-button-primary"
+              href="/?view=account&amp;auth_mode=sign-in&amp;return_view=cart&amp;return_to=%2F%3Fview%3Dcart"
+              data-cart-sign-in>Inicia sesión para pagar</a>
             <p class="cart-payment-note">El proceso es demostrativo: no se reservan productos
               ni se procesan pagos.</p>
           </aside>
@@ -407,7 +478,13 @@
         <p class="checkout-demo-notice">
           Demostración local: no se realiza ningún cobro. Guarda tus direcciones desde Mi Perfil.
         </p>
-        <form class="checkout-form" data-checkout-form>
+        <div class="checkout-auth-required" data-checkout-auth-required>
+          <p>Inicia sesión antes de confirmar tu pedido.</p>
+          <a class="matices-button matices-button-primary"
+            href="/?view=account&amp;auth_mode=sign-in&amp;return_view=checkout&amp;return_to=%2F%3Fview%3Dcheckout"
+            data-checkout-auth-sign-in>Iniciar sesión para continuar</a>
+        </div>
+        <form class="checkout-form" data-checkout-form hidden>
           <section class="checkout-card" aria-labelledby="checkout-address-title">
             <h2 id="checkout-address-title">Dirección de entrega</h2>
             <label class="checkout-saved-address-label" for="checkout-saved-address">
@@ -490,6 +567,15 @@
         </form>
       </div>
     </section>
+    <dialog class="order-success-dialog" data-order-success-dialog
+      aria-labelledby="order-success-title">
+      <div class="order-success-content" role="status" aria-live="polite">
+        <h2 id="order-success-title">Su pedido se ha procesado con éxito</h2>
+        <p>Esta es una demostración: no se realizó ningún cobro ni se creó una orden real.</p>
+        <button class="matices-button matices-button-primary" type="button"
+          data-order-success-close>Volver a la tienda</button>
+      </div>
+    </dialog>
     <section id="favorites-panel" data-page-panel="favorites"{favorites_panel_hidden}>
       <div class="wrap favorites-page">
         <header class="cart-heading">
@@ -733,6 +819,6 @@
       </div>
     </form>
   </dialog>
-  <script src="/app.js?v=ui-sin-espera-1" defer></script>
+  <script src="/app.js?v=no-wait-timeouts-1" defer></script>
 </body>
 </html>
