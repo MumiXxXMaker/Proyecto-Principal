@@ -249,6 +249,176 @@ create policy "Users can delete their own Calce photos"
   on public.user_calce_photos for delete to authenticated
   using ((select auth.uid()) = user_id);
 
+create table if not exists public.user_saved_garments (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  id text not null,
+  name text not null
+    check (char_length(btrim(name)) between 1 and 60),
+  category text not null
+    check (category in ('upper_body', 'lower_body', 'dresses')),
+  image_path text not null unique
+    check (image_path like user_id::text || '/saved-garments/%'),
+  in_wardrobe boolean not null default true,
+  saved_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+create index if not exists user_saved_garments_user_name_idx
+  on public.user_saved_garments (user_id, lower(btrim(name)));
+
+alter table public.user_saved_garments enable row level security;
+
+revoke all on public.user_saved_garments from anon;
+grant select, insert, update, delete on public.user_saved_garments to authenticated;
+
+drop policy if exists "Users can read their own saved garments"
+  on public.user_saved_garments;
+create policy "Users can read their own saved garments"
+  on public.user_saved_garments for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert their own saved garments"
+  on public.user_saved_garments;
+create policy "Users can insert their own saved garments"
+  on public.user_saved_garments for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update their own saved garments"
+  on public.user_saved_garments;
+create policy "Users can update their own saved garments"
+  on public.user_saved_garments for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can delete their own saved garments"
+  on public.user_saved_garments;
+create policy "Users can delete their own saved garments"
+  on public.user_saved_garments for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+create table if not exists public.user_saved_outfit_folders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  folder_name text not null
+    check (char_length(btrim(folder_name)) between 1 and 40),
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists user_saved_outfit_folders_user_name_idx
+  on public.user_saved_outfit_folders (user_id, lower(btrim(folder_name)));
+
+alter table public.user_saved_outfit_folders enable row level security;
+
+revoke all on public.user_saved_outfit_folders from anon;
+grant select, insert, update, delete on public.user_saved_outfit_folders to authenticated;
+
+drop policy if exists "Users can read their own saved outfit folders"
+  on public.user_saved_outfit_folders;
+create policy "Users can read their own saved outfit folders"
+  on public.user_saved_outfit_folders for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert their own saved outfit folders"
+  on public.user_saved_outfit_folders;
+create policy "Users can insert their own saved outfit folders"
+  on public.user_saved_outfit_folders for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update their own saved outfit folders"
+  on public.user_saved_outfit_folders;
+create policy "Users can update their own saved outfit folders"
+  on public.user_saved_outfit_folders for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can delete their own saved outfit folders"
+  on public.user_saved_outfit_folders;
+create policy "Users can delete their own saved outfit folders"
+  on public.user_saved_outfit_folders for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+create table if not exists public.user_saved_outfits (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  profile_id uuid references public.user_calce_photos (id) on delete set null,
+  source text not null check (source in ('store', 'closet')),
+  name text not null
+    check (char_length(btrim(name)) between 1 and 60),
+  occasion text not null default 'general'
+    check (occasion in ('general', 'trabajo', 'evento', 'casual')),
+  weather text not null default 'general'
+    check (weather in ('general', 'frio', 'templado', 'calido')),
+  folder text not null default ''
+    check (char_length(btrim(folder)) <= 40),
+  products jsonb not null default '[]'::jsonb
+    check (jsonb_typeof(products) = 'array'),
+  garments jsonb not null default '[]'::jsonb
+    check (jsonb_typeof(garments) = 'array'),
+  saved_at timestamptz not null default now(),
+  check (
+    (source = 'store' and jsonb_array_length(products) > 0
+      and jsonb_array_length(garments) = 0)
+    or
+    (source = 'closet' and jsonb_array_length(products) = 0
+      and jsonb_array_length(garments) > 0)
+  )
+);
+
+create index if not exists user_saved_outfits_user_profile_source_idx
+  on public.user_saved_outfits (user_id, profile_id, source, saved_at desc);
+
+alter table public.user_saved_outfits enable row level security;
+
+revoke all on public.user_saved_outfits from anon;
+grant select, insert, update, delete on public.user_saved_outfits to authenticated;
+
+drop policy if exists "Users can read their own saved outfits"
+  on public.user_saved_outfits;
+create policy "Users can read their own saved outfits"
+  on public.user_saved_outfits for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert their own saved outfits"
+  on public.user_saved_outfits;
+create policy "Users can insert their own saved outfits"
+  on public.user_saved_outfits for insert to authenticated
+  with check (
+    (select auth.uid()) = user_id
+    and (
+      profile_id is null
+      or exists (
+        select 1
+        from public.user_calce_photos as profiles
+        where profiles.id = profile_id
+          and profiles.user_id = (select auth.uid())
+      )
+    )
+  );
+
+drop policy if exists "Users can update their own saved outfits"
+  on public.user_saved_outfits;
+create policy "Users can update their own saved outfits"
+  on public.user_saved_outfits for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check (
+    (select auth.uid()) = user_id
+    and (
+      profile_id is null
+      or exists (
+        select 1
+        from public.user_calce_photos as profiles
+        where profiles.id = profile_id
+          and profiles.user_id = (select auth.uid())
+      )
+    )
+  );
+
+drop policy if exists "Users can delete their own saved outfits"
+  on public.user_saved_outfits;
+create policy "Users can delete their own saved outfits"
+  on public.user_saved_outfits for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
 insert into storage.buckets (
   id,
   name,
@@ -280,25 +450,9 @@ create policy "Users can read their own profile photos"
 
 drop policy if exists "Users can upload their own profile photos"
   on storage.objects;
-create policy "Users can upload their own profile photos"
-  on storage.objects for insert to authenticated
-  with check (
-    bucket_id = 'user-profile-photos'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
-  );
 
 drop policy if exists "Users can update their own profile photos"
   on storage.objects;
-create policy "Users can update their own profile photos"
-  on storage.objects for update to authenticated
-  using (
-    bucket_id = 'user-profile-photos'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
-  )
-  with check (
-    bucket_id = 'user-profile-photos'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
-  );
 
 drop policy if exists "Users can delete their own profile photos"
   on storage.objects;

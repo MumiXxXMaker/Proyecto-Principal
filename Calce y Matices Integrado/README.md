@@ -26,8 +26,9 @@ conserva la guía para foto, medidas y recomendaciones de calce.
    medidas y el calce elegido.
 3. Continúa al catálogo para buscar, filtrar por tipo, ordenar y comparar
    prendas. Las tarjetas y la comparación muestran el calce estimado y las
-   medidas referenciales disponibles. Usa el botón **Añadir al carrito** con el
-   símbolo de carrito en cada prenda para agregarla sin salir del catálogo.
+   medidas referenciales disponibles. Para usar **Añadir al carrito**, inicia
+   sesión; si no lo has hecho, el botón te lleva a **Iniciar sesión** sin agregar
+   la prenda. El símbolo del carrito solo aparece con la sesión iniciada.
    En **Home**, la sección **Recomendaciones de conjuntos** muestra ideas de
    una prenda superior y otra inferior, basadas en las categorías del catálogo;
    no representan una combinación verificada de color o estilo. Para probar
@@ -38,8 +39,10 @@ conserva la guía para foto, medidas y recomendaciones de calce.
    una dirección y seleccionar una tarjeta guardada. En **Mi Perfil → Dirección**
    puedes guardar, editar y eliminar varias direcciones privadas de tu cuenta y
    reutilizarlas en el checkout. Las direcciones escritas solo durante el checkout
-   no se guardan automáticamente. No se generan órdenes ni se procesan pagos;
-   cada compra debe completarse directamente en la tienda de origen.
+   no se guardan automáticamente. Al confirmar el pedido de demostración, aparece
+   un mensaje centrado durante tres segundos y luego la app vuelve a **Home**;
+   se vacía el carrito, pero no se crean órdenes reales ni se procesan pagos.
+   Cada compra debe completarse directamente en la tienda de origen.
    Usa el corazón en la esquina inferior izquierda de una prenda para guardarla
    en **Favoritos**; encontrarás esa lista en el menú de usuario. Los favoritos
    se conservan en el almacenamiento local de este navegador.
@@ -103,28 +106,34 @@ de París y desmarcar las prendas que quieras dejar fuera. Al seleccionar
 una prenda de París para el Probador desde **Catálogo**, aparece una ventana
 para elegir la talla que se usará en la prueba.
 Al pulsar **Confirmar**, las prendas marcadas se agregan al carrito y se pregunta
-si deseas ir a pagar: **Sí** abre el carrito y **No** vuelve al catálogo.
+si deseas ir a pagar: **Sí** abre el carrito y **No** vuelve al catálogo. Se
+requiere una sesión iniciada para agregar prendas al carrito.
 Después de confirmar, las casillas de selección del **Catálogo** para el
 Probador se desmarcan; las prendas agregadas permanecen en el carrito.
 Las categorías que los proveedores no admiten se muestran por separado y no
 pueden seleccionarse para generar una prueba virtual.
 Usa **Guardar conjunto** para nombrar la selección actual y asignarla a una
 carpeta. En **Mis conjuntos** puedes crear carpetas, filtrar por ellas, volver
-a cargar conjuntos o eliminarlos. Los conjuntos y carpetas se conservan en el
-almacenamiento local de este navegador.
+a cargar conjuntos o eliminarlos. Con sesión iniciada, los conjuntos y carpetas
+se guardan en Supabase para tu cuenta y se asocian al perfil de **Tu Calce**
+seleccionado. Los conjuntos antiguos de este navegador no se importan; sus datos
+permanecen en el almacenamiento local y no se muestran en la biblioteca de la
+cuenta.
 
 En **Mis Prendas**, toma una foto de una prenda propia o elígela de tu galería,
 indica si es superior, inferior o vestido y usa **Guardar en Mis Prendas** para
-archivarla en este navegador. Al guardarla, la vista previa se limpia para que
-puedas cargar otra imagen. Las prendas quedan agrupadas por categoría y
-puedes probarlas con **↻** o eliminarlas con **-** desde la biblioteca. Si una
-prenda forma parte de conjuntos guardados, se solicitará confirmación para
-eliminar también esos conjuntos. En **Mis prendas guardadas**, enfoca o pasa el
+archivarla en tu cuenta. Al guardarla, la vista previa se limpia para que puedas
+cargar otra imagen. Con sesión iniciada, la biblioteca se sincroniza con tu
+cuenta y sus fotos se guardan en el bucket privado de Supabase; la biblioteca
+local que ya existía se migra a la cuenta en el próximo inicio de sesión. Sin
+sesión, las prendas nuevas permanecen en este navegador. Las prendas quedan
+agrupadas por categoría y puedes probarlas con **↻** o retirarlas con **-**.
+Si una prenda forma parte de conjuntos guardados, se conserva su copia para que
+los conjuntos sigan disponibles. En **Mis prendas guardadas**, enfoca o pasa el
 cursor sobre el nombre de una prenda para ver su imagen.
 En **Crear conjunto**, selecciona varias prendas guardadas desde los grupos
 **Prenda Superior**, **Prenda Inferior** y **Prenda Completa**; enfoca o pasa el
-cursor por una opción para ver su imagen. Los conjuntos aparecen en **Mis
-conjuntos**. Puedes crear una carpeta nueva desde la opción
+cursor por una opción para ver su imagen. Puedes crear una carpeta nueva desde la opción
 **+ Crear carpeta** del selector **Carpeta**. El botón **Probar esta prenda**
 carga una prenda guardada para probarla individualmente con la misma foto
 personal seleccionada en **Tu Calce**. Cambiar la foto temporal de **Tienda**
@@ -179,9 +188,10 @@ El archivo [`../render.yaml`](../render.yaml) configura un servicio web
 gratuito con un subdominio HTTPS de `onrender.com`. Sube este repositorio a
 GitHub y, en Render, selecciona **New → Blueprint** y conecta el repositorio.
 Render leerá la configuración y solicitará `SUPABASE_PUBLISHABLE_KEY`,
-`RAPIDAPI_KEY` y las claves RapidAPI opcionales que quieras habilitar. No guardes
-claves RapidAPI en el repositorio; para Supabase usa la clave publishable/anon,
-nunca `service_role`.
+`SUPABASE_SERVICE_ROLE_KEY`, `RAPIDAPI_KEY` y las claves RapidAPI opcionales que
+quieras habilitar. La clave secreta de servidor solo se configura como variable
+secreta; nunca la pongas en JavaScript, GitHub ni en el navegador.
+No guardes claves RapidAPI en el repositorio.
 
 La página será pública, pero las medidas, paletas y fotos de las cuentas siguen
 protegidas por la autenticación y RLS de Supabase. Después del primer despliegue,
@@ -200,6 +210,13 @@ La app permite crear cuentas con nombre y apellido, iniciar sesión y editar en
 Datos de Cuenta, Forma de Pago y Dirección aparecen en pestañas separadas; el menú
 de usuario abre directamente cada sección. Las direcciones se guardan en la tabla
 `user_addresses` de Supabase y RLS limita la lectura y modificación a su propietario.
+Al registrar una cuenta, la app envía un enlace de confirmación por correo;
+también permite reenviarlo. Al abrir el enlace, Supabase confirma la cuenta y
+redirige a la app. Después del registro, el formulario vuelve a **Iniciar sesión**;
+el inicio de sesión sigue usando correo y contraseña.
+**¿Olvidaste tu contraseña?** abre un formulario para solicitar el enlace por
+correo. Al abrirlo, escribe el correo de la cuenta, la nueva contraseña y su
+confirmación; tras guardarla, vuelve a **Iniciar sesión**.
 Las medidas guardadas en el perfil
 se sincronizan con Tu Calce. El teléfono se guarda como `+56 9 XXXX XXXX`.
 Las fotos con nombre y sus medidas y paletas se guardan en `user_calce_photos`;
@@ -216,23 +233,30 @@ Dirección**; los datos introducidos únicamente en el checkout no se guardan.
 La compra real se completa directamente en la tienda de cada prenda. En
 **Resumen**, el botón **Guardar** abre un cuadro para nombrar y conservar una
 foto con medidas y paleta, que podrás volver a seleccionar en Tu Calce. Los
-archivos se guardan en un bucket privado de Supabase Storage, con acceso
-limitado a su propietaria; se
-admiten fotos JPEG, PNG, WebP, GIF o AVIF de hasta 10 MB. Sin sesión, Tu Calce
-y el Probador ocultan su contenido, solicitan iniciar sesión y conservan el
-destino solicitado.
+archivos se guardan en un bucket privado de Supabase Storage; el servidor
+verifica la sesión, el formato real y la resolución, los vuelve a codificar
+como JPEG y elimina metadatos. Se admiten imágenes JPEG, PNG, WebP, GIF o AVIF
+de hasta 10 MB. Sin sesión, Tu Calce y el Probador ocultan su contenido,
+solicitan iniciar sesión y conservan el destino solicitado.
 
 1. En el panel SQL de Supabase, ejecuta [`supabase/schema.sql`](./supabase/schema.sql).
-   El esquema actualiza las tablas de perfiles y direcciones, crea la tabla de fotos
-   guardadas, sincroniza el correo desde Auth, crea el bucket privado y limita
-   mediante RLS el acceso a cada perfil, dirección y foto. Si ya ejecutaste una
-   versión anterior, vuelve a ejecutar el archivo completo.
+   El esquema actualiza las tablas de perfiles y direcciones, crea tablas para
+   fotos de Tu Calce, conjuntos, carpetas y prendas, sincroniza el correo desde
+   Auth y limita mediante RLS el acceso a cada registro. También elimina las
+   políticas que permitían subir o reemplazar fotos directamente desde el
+   navegador; las nuevas subidas se validan primero en el servidor. Si ya
+   ejecutaste una versión anterior, vuelve a ejecutar el archivo completo.
+   En **Storage → Policies**, confirma que para `user-profile-photos` no quede
+   ninguna política adicional que conceda `INSERT` o `UPDATE` a `authenticated`;
+   elimina las políticas antiguas equivalentes si tienen otro nombre.
 2. En la configuración API del proyecto, copia la **publishable key** (o la
-   antigua clave `anon`). No uses la clave `service_role`.
+   antigua clave `anon`) para el navegador. Configura además la clave secreta
+   de servidor (`sb_secret_...` o la antigua `service_role`) únicamente en el
+   entorno del servidor, como `SUPABASE_SERVICE_ROLE_KEY`.
 3. Copia `.env.example` como `.env` en la raíz del proyecto y pega allí la
-   publishable key. `.env` se excluye de Git. También puedes
-   definir `SUPABASE_PUBLISHABLE_KEY` en el entorno; las variables existentes
-   del entorno tienen prioridad sobre `.env`.
+   publishable key y, solo para desarrollo local, la clave `service_role`.
+   `.env` se excluye de Git. En producción, configura ambas variables en Render;
+   las variables del entorno tienen prioridad sobre `.env`.
 
    ```bash
    cp .env.example .env
@@ -248,18 +272,213 @@ destino solicitado.
    sesión. En el inicio de sesión, **Recuérdame** conserva la sesión entre
    visitas; si lo dejas desmarcado, la sesión termina al cerrar la pestaña.
    En **Resumen**, usa **Guardar** para nombrar y conservar la foto,
-   sus medidas y su paleta. En **Mi Perfil**, usa las pestañas
+   sus medidas y su paleta. Inicia sesión para que la biblioteca actual de
+   **Mis Prendas** se copie a tu cuenta. Los conjuntos antiguos de este navegador
+   no se importan ni aparecen en la biblioteca de la cuenta; sus datos permanecen
+   en el almacenamiento local. En **Mi Perfil**, usa las pestañas
    **Datos de Cuenta** y **Forma de Pago**. La
    primera guarda tus datos y medidas; la segunda administra métodos de
    demostración local en el navegador, disponibles en el checkout de prueba,
    que no procesa cargos.
-5. Si la confirmación por correo está activada, agrega la URL local de la app
-   (por ejemplo `http://127.0.0.1:4173/**`) a **Authentication → URL
-   Configuration → Redirect URLs** en Supabase.
+5. Si la confirmación por correo está activada, establece la URL de producción
+   `https://calcewardrobe-8os6.onrender.com` como **Site URL** y agrega tanto
+   `https://calcewardrobe-8os6.onrender.com/**` como la URL local
+   `http://127.0.0.1:4173/**` a **Authentication → URL Configuration → Redirect
+   URLs** en Supabase.
 
-La publishable key se envía al navegador y no es una clave secreta; la seguridad
-depende de RLS y de no exponer nunca una clave `service_role`. La autenticación
+### Confirmación por enlace y entrega del correo
+
+Para exigir que la persona confirme su correo al registrarse, configura en Supabase:
+
+1. En **Authentication → Sign In / Providers → Email**, activa **Confirm email**
+2. En **Authentication → Email Templates → Confirm signup**, incluye
+   `{{ .ConfirmationURL }}` como enlace para confirmar la cuenta. La app redirige
+   a la URL proporcionada en `emailRedirectTo` y procesa la sesión de Supabase;
+   la persona no necesita ingresar un código.
+3. Para evitar depender del SMTP de pruebas de Supabase, configura un proveedor
+   SMTP propio en **Authentication → SMTP Settings**. Verifica primero un
+   dominio que controles y usa como remitente una dirección de ese dominio.
+   Guarda host, puerto, usuario y contraseña SMTP únicamente en el panel de
+   Supabase; nunca en el JavaScript, `.env.example` ni Git.
+4. En el DNS del dominio, publica los registros SPF y DKIM que indique el
+   proveedor. Si ya existe un registro SPF, edítalo para incluir el nuevo
+   proveedor en vez de crear un segundo SPF. Añade también DMARC (puedes empezar
+   con `p=none`, revisar los reportes y endurecer la política cuando esté todo
+   alineado). Espera la propagación DNS y confirma la verificación del dominio
+   en el proveedor antes de enviar a clientes.
+5. Prueba el registro, la apertura del enlace y el reenvío con buzones de Gmail
+   y Outlook, y revisa
+   tanto los registros del proveedor SMTP como la carpeta de spam. Envía el
+   enlace solo al destinatario que lo solicita y respeta los límites de envío
+   del proveedor/Supabase.
+
+Esto mejora la autenticación del remitente y la reputación, pero ningún cambio
+puede garantizar que todos los proveedores entreguen siempre el mensaje en la
+bandeja principal: los filtros del destinatario y la reputación del dominio
+también influyen. La app muestra errores de envío y permite solicitar otro
+enlace; no inicia un inicio de sesión sin verificarlo cuando **Confirm email**
+está activado. El SMTP de prueba de Supabase tiene restricciones de envío y no
+está pensado para correos a usuarios públicos.
+
+Si la recuperación muestra `email rate limit exceeded`, espera antes de volver
+a solicitar el enlace. El proveedor de correo integrado de Supabase permite
+hasta dos correos por hora para todo el proyecto y limita las solicitudes de
+recuperación repetidas para una misma cuenta. Para enviar más correos, configura
+un SMTP propio; consulta los [límites de Auth de Supabase](https://supabase.com/docs/guides/auth/rate-limits).
+
+La publishable key se envía al navegador y no es una clave secreta. La clave
+`service_role` omite RLS: debe permanecer en el servidor y no debe subirse al
+repositorio ni guardarse en GitHub Actions. Las subidas pasan por
+`/api/private-image`; si falta la clave del servidor, las nuevas subidas fallan
+con un error visible en vez de escribir directamente en Storage. La autenticación
 usa Supabase JS desde jsDelivr, por lo que requiere conexión a internet.
+
+## Escáneres y respaldos
+
+### Análisis de código y dependencias
+
+El repositorio incluye:
+
+- Dependabot semanal para `pip`, npm y GitHub Actions, en
+  [`.github/dependabot.yml`](../.github/dependabot.yml).
+- `pip-audit` en cada push, pull request y semanalmente, en
+  [`.github/workflows/dependency-audit.yml`](../.github/workflows/dependency-audit.yml).
+- CodeQL para Python y JavaScript/TypeScript en
+  [`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml).
+
+En GitHub, abre **Settings → Advanced Security → Code security and analysis** y
+activa **Dependency graph**, **Dependabot alerts** y **Dependabot security
+updates** (los nombres pueden variar según el plan). Revisa los resultados en
+**Security → Code scanning** y **Security → Dependabot**. El import de Supabase
+JS desde CDN está fijado a la misma versión del `package-lock.json`; la prueba de
+despliegue alerta si dejan de coincidir.
+
+### Revisión y antivirus de fotos
+
+El servidor vuelve a decodificar cada imagen con Pillow, limita tamaño y
+resolución y la convierte a JPEG antes de guardar. Para activar ClamAV:
+
+1. Despliega un servicio privado con ClamAV en el mismo proveedor/región de la
+   aplicación. En Render, crea un **Private Service** usando la imagen oficial
+   `clamav/clamav:stable`, con el puerto interno TCP `3310`; no le asignes un
+   dominio público ni abras ese puerto a Internet. Mantén habilitada la
+   actualización de firmas (`freshclam`) del contenedor.
+2. Copia el nombre de host privado que entrega el proveedor. En las variables
+   secretas del servicio web configura `CLAMAV_HOST` con ese host (sin `https://`
+   ni `:3310`), `CLAMAV_PORT=3310` y `CLAMAV_REQUIRED=true`.
+3. Despliega el servicio web. Con `CLAMAV_REQUIRED=true`, si el antivirus no
+   responde, la imagen se rechaza temporalmente; no se guarda sin escanear.
+   Si el proveedor no ofrece red privada o el plan no permite un servicio
+   privado, no publiques ClamAV en Internet: la validación de formato seguirá
+   activa, pero no habrá análisis antivirus real.
+
+ClamAV es una dependencia externa con costo potencial de cómputo; no se ha
+creado ni aprovisionado el servicio por ti. Las fotos no se envían a escáneres
+públicos.
+
+### Respaldos diarios cifrados fuera de Supabase
+
+El workflow
+[`.github/workflows/supabase-backup.yml`](../.github/workflows/supabase-backup.yml)
+genera cada día un dump lógico de los datos de la app y copia aparte los objetos
+del bucket `user-profile-photos`. Comprime y cifra el archivo con AES-256 antes
+de subirlo a un bucket S3 compatible externo. Conserva una copia en `daily/` y,
+el primer día de cada mes, otra en `monthly/`. La ejecución diaria está
+programada a las 04:20 UTC; puedes ejecutarla manualmente desde **GitHub →
+Actions → Encrypted Supabase backup → Run workflow**.
+
+**Límite importante:** `supabase db dump` excluye los esquemas gestionados
+`auth` y `storage`. Este workflow guarda los datos de la app y los archivos,
+pero no las cuentas/identidades de Auth, MFA ni los ajustes y claves del
+proyecto. Las tablas de la app conservan los UUID de usuario, pero, sin restaurar
+las cuentas Auth correspondientes, no se podrá iniciar sesión para acceder a
+esos datos. Para recuperación completa, combina este respaldo externo con los
+respaldos administrados de Supabase (disponibles según el plan) o implementa y
+prueba una exportación/restauración de Auth compatible con el proyecto. No
+consideres esta exportación externa, por sí sola, un respaldo integral de Auth.
+Consulta la [guía oficial de respaldo y restauración de Supabase](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)
+y la [guía S3 de Storage](https://supabase.com/docs/guides/storage/s3/authentication).
+
+Configura primero los valores externos:
+
+1. En **Supabase → Connect**, copia una cadena de conexión PostgreSQL (usa el
+   Session Pooler si tu red no permite IPv6) y guárdala como secreto de GitHub
+   `SUPABASE_DB_URL`. Incluye la contraseña de la base de datos, no la clave
+   `service_role`.
+2. En **Supabase → Storage → S3**, genera las credenciales de S3 del proyecto y
+   copia el endpoint y la región. Guárdalos como:
+   - Secrets: `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`,
+     `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`.
+   - Variables: `SUPABASE_STORAGE_S3_ENDPOINT`,
+     `SUPABASE_STORAGE_S3_REGION`.
+   Las claves S3 de Supabase tienen acceso amplio a Storage: guárdalas solo en
+   GitHub Secrets y rótalas si se exponen.
+3. Crea un bucket privado fuera de Supabase, por ejemplo en Cloudflare R2 o AWS
+   S3. Crea una credencial limitada a ese bucket, con permiso para subir
+   objetos. En R2 usa como endpoint
+   `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` y región `auto`; en AWS S3
+   puedes dejar vacío el endpoint y usar la región del bucket.
+4. Añade estos valores en el repositorio:
+   - Secrets: `BACKUP_S3_ACCESS_KEY_ID`,
+     `BACKUP_S3_SECRET_ACCESS_KEY`,
+     `BACKUP_ENCRYPTION_PASSPHRASE`.
+   - Variables: `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION` y, si el proveedor no es
+     AWS S3, `BACKUP_S3_ENDPOINT`.
+   Genera una frase aleatoria de al menos 32 caracteres con un gestor de
+   contraseñas y guárdala como secreto. Consérvala aparte en un lugar seguro:
+   sin ella no se pueden descifrar los respaldos. En GitHub, usa **Settings →
+   Secrets and variables → Actions**. No escribas las credenciales en archivos
+   del repositorio ni en logs.
+5. Ejecuta el workflow una vez con **Run workflow** y confirma que termina en
+   verde y que los archivos cifrados aparecen en el bucket externo. GitHub no
+   conserva esos respaldos; el destino S3 sí.
+6. Configura una regla de ciclo de vida en el proveedor externo: elimina objetos
+   bajo `calce-matices/daily/` después de 30 días y bajo
+   `calce-matices/monthly/` después de 365 días. Ajusta estos plazos a tus
+   requisitos legales y de recuperación.
+
+**Prueba de restauración:** descarga un `.tar.gz.gpg` desde el bucket y, en un
+equipo seguro, descífralo y extráelo:
+
+```bash
+gpg --output backup.tar.gz --decrypt backup.tar.gz.gpg
+mkdir restore && tar -xzf backup.tar.gz -C restore
+```
+
+Crea un proyecto Supabase de prueba, habilita las extensiones que use la app y
+restaura la base de datos con una conexión de ese proyecto:
+
+```bash
+psql --single-transaction --variable ON_ERROR_STOP=1 \
+  --file restore/database/roles.sql \
+  --file restore/database/schema.sql \
+  --command 'SET session_replication_role = replica' \
+  --file restore/database/data.sql \
+  --dbname "$RESTORE_DB_URL"
+```
+
+Después de restaurar `public`, aplica desde
+[`supabase/schema.sql`](./supabase/schema.sql) únicamente el bloque que crea el
+bucket `user-profile-photos` y sus políticas de `storage.objects` (el dump del
+CLI omite `storage`; no vuelvas a ejecutar sobre el dump todo el esquema público).
+Luego copia `restore/storage/user-profile-photos/` al bucket del proyecto de
+prueba con las credenciales S3 de ese proyecto (mantenlas en variables locales,
+no en el repositorio):
+
+```bash
+aws configure set default.s3.addressing_style path
+aws s3 sync restore/storage/user-profile-photos \
+  s3://user-profile-photos \
+  --endpoint-url "$RESTORE_STORAGE_S3_ENDPOINT" \
+  --region "$RESTORE_STORAGE_S3_REGION"
+```
+
+Comprueba los datos públicos, fotos, conjuntos y prendas. Como el dump excluye
+Auth, esta prueba no recupera las cuentas necesarias para iniciar sesión. Para
+validar la recuperación integral de cuentas, restaura además un respaldo
+administrado de Supabase o realiza una migración Auth aparte en un proyecto de
+prueba. Los respaldos diarios gestionados por Supabase dependen del plan y no
+incluyen los archivos de Storage, por eso este workflow los copia por separado.
 
 Al iniciar, la aplicación intenta abrir la URL en Google Chrome. En VS Code,
 selecciona **Medidas: ejecutar en Chrome** en el panel **Ejecutar y depurar** y

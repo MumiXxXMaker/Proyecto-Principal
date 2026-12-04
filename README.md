@@ -58,12 +58,14 @@ en reactivarse.
 Para desplegar cambios, conecta el repositorio de GitHub en Render mediante
 **New → Blueprint** y sincroniza el Blueprint con la rama
 `deploy/calce-matices-publica`. Configura `SUPABASE_PUBLISHABLE_KEY` como
-variable de entorno en Render. Para habilitar el probador, configura también
+variable de entorno y `SUPABASE_SERVICE_ROLE_KEY` como secreto de servidor en
+Render. La clave `service_role` solo se usa para guardar imágenes ya validadas;
+no la pongas en el navegador ni en GitHub. Para habilitar el probador, configura también
 `VTON_API_URL` con la URL base permanente de Modal (sin `/try-on`) y
 `VTON_API_TOKEN` con el mismo token guardado en el secreto de Modal
 `vton-api-auth`. Render solicitará estas variables al sincronizar el Blueprint;
 el token no debe publicarse ni guardarse en el repositorio. No publiques `.env`
-ni uses la clave `service_role`.
+ni copies secretos a archivos versionados.
 Para que funcionen las confirmaciones de correo, agrega
 `https://calce-matices-publica.onrender.com/**` a **Supabase → Authentication →
 URL Configuration → Redirect URLs**.
@@ -74,17 +76,27 @@ La app puede crear cuentas por correo, iniciar sesión y sincronizar las medidas
 y la paleta. Al activar **Recuérdame** en el paso de la foto con una sesión
 iniciada, se vinculan a la cuenta la foto, las medidas y la paleta; al volver a
 iniciar sesión se recuperan automáticamente. Las fotos se guardan en un bucket
-privado de Supabase Storage, con acceso limitado a la cuenta propietaria. Se
-admiten fotos JPEG, PNG, WebP, GIF o AVIF de hasta 10 MB.
+privado de Supabase Storage, con acceso limitado a la cuenta propietaria. El
+servidor valida el contenido real, limita su resolución y lo vuelve a codificar
+como JPEG antes de guardar. Se admiten imágenes JPEG, PNG, WebP, GIF o AVIF de
+hasta 10 MB.
 Sin sesión, las medidas y las fotos recordadas permanecen solo en el navegador.
+Desde **Iniciar sesión**, **¿Olvidaste tu contraseña?** envía un enlace de
+recuperación al correo; al abrirlo, puedes definir una contraseña nueva.
+Al crear una cuenta, la app envía un enlace para confirmar el correo; al abrirlo,
+Supabase confirma la cuenta y redirige a la app. La configuración de correo y
+DNS para mejorar la entrega está en la
+[guía del proyecto](./Calce%20y%20Matices%20Integrado/README.md#confirmación-por-enlace-y-entrega-del-correo).
 
 1. En el panel SQL de Supabase, ejecuta
    [`supabase/schema.sql`](./Calce%20y%20Matices%20Integrado/supabase/schema.sql).
-   El esquema actualiza la tabla de perfiles, crea el bucket privado y limita
-   mediante RLS el acceso a cada perfil y sus fotos. Si ya ejecutaste una versión
-   anterior, vuelve a ejecutar el archivo completo.
+   El esquema actualiza perfiles, crea el bucket privado y las tablas para
+   conjuntos, carpetas y prendas, y limita mediante RLS el acceso a los datos
+   de cada cuenta. También quita las políticas de subida directa de imágenes.
+   Si ya ejecutaste una versión anterior, vuelve a ejecutar el archivo completo.
 2. En la configuración API del proyecto, copia la **publishable key** (o la
-   antigua clave `anon`). No uses la clave `service_role`.
+   antigua clave `anon`) para el navegador. Configura la clave `service_role`
+   solo como variable secreta del servidor `SUPABASE_SERVICE_ROLE_KEY`.
 3. Copia
    [`.env.example`](./Calce%20y%20Matices%20Integrado/.env.example) como `.env`
    dentro de `Calce y Matices Integrado` y pega allí la
@@ -109,13 +121,16 @@ Sin sesión, las medidas y las fotos recordadas permanecen solo en el navegador.
    Activa **Recordar medidas** para sincronizar las medidas y la paleta.
    **Recuérdame** en el paso de la foto guarda una copia privada en tu cuenta;
    desactivar la opción o eliminar la foto también la borra de Supabase.
-5. Si la confirmación por correo está activada, agrega la URL local de la app
-   (por ejemplo `http://127.0.0.1:4173/**`) a **Authentication → URL
-   Configuration → Redirect URLs** en Supabase.
+5. Para confirmación de correo y recuperación de contraseña, agrega la URL local
+   de la app (por ejemplo `http://127.0.0.1:4173/**`) a
+   **Authentication → URL Configuration → Redirect URLs** en Supabase.
 
-La publishable key se envía al navegador y no es una clave secreta; la seguridad
-depende de RLS y de no exponer nunca una clave `service_role`. La autenticación
-usa Supabase JS desde jsDelivr, por lo que requiere conexión a internet.
+La publishable key se envía al navegador y no es una clave secreta. La clave
+`service_role` omite RLS: no la expongas al navegador ni la guardes en el
+repositorio. El análisis y los pasos externos de antivirus y respaldos están en
+la [guía de seguridad y respaldos](./Calce%20y%20Matices%20Integrado/README.md#escáneres-y-respaldos).
+La autenticación usa Supabase JS desde jsDelivr, por lo que requiere conexión a
+internet.
 
 ## API opcional con Modal (pasos 3–5)
 
