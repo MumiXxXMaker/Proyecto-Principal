@@ -94,6 +94,11 @@ secreto y no lo compartas.
 Guarda también una copia protegida de la keystore y sus contraseñas: sin la
 misma clave no se podrán publicar actualizaciones compatibles del APK.
 
+También puedes guardar esos cuatro secrets en **Settings → Environments →
+production**. El workflow usa ese Environment; si un secret existe tanto allí
+como a nivel de repositorio, se usará el del Environment. Si prefieres usar
+solo secrets del repositorio, no necesitas crear el Environment.
+
 Después de publicar los archivos de esta implementación en
 `deploy/calce-matices-publica`, ejecuta manualmente **Build Android APK** en
 **Actions**, seleccionando esa rama. El workflow firma el APK, genera
