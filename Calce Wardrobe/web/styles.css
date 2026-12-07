@@ -73,6 +73,7 @@ header {
   text-decoration: none;
   white-space: nowrap;
 }
+.mobile-app-nav { display: none; }
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -3901,6 +3902,83 @@ footer { border-top: 1px solid var(--line); color: var(--muted); padding: 20px 0
   .catalog-grid[data-view="5"],
   .catalog-grid[data-view="3"],
   .catalog-grid[data-view="2"] { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .nav {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "brand actions";
+    gap: 8px;
+    padding-block: 8px;
+  }
+  .page-tabs { display: none; }
+  .mobile-app-nav {
+    position: fixed;
+    z-index: 25;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding: 6px 3px max(6px, env(safe-area-inset-bottom));
+    border-top: 1px solid rgba(25, 56, 94, 0.12);
+    background: rgba(255, 255, 255, 0.97);
+    box-shadow: 0 -8px 24px rgba(34, 62, 91, 0.1);
+    backdrop-filter: blur(12px);
+  }
+  .mobile-app-nav a {
+    display: flex;
+    min-width: 0;
+    min-height: 56px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 1px;
+    border-right: 1px solid rgba(25, 56, 94, 0.1);
+    border-radius: 9px;
+    color: var(--muted);
+    font-size: clamp(8px, 2.4vw, 10px);
+    font-weight: 700;
+    line-height: 1.1;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .mobile-app-nav a:last-child { border-right: 0; }
+  .mobile-app-nav a[aria-current="page"] {
+    color: var(--accent-dark);
+    background: var(--green-light);
+  }
+  .mobile-app-nav a:focus-visible {
+    outline: 2px solid var(--accent-dark);
+    outline-offset: -2px;
+  }
+  .mobile-app-nav-icon {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+  }
+  .catalog-selection-bar {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 540px) {
+  .nav {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "brand" "actions";
+    justify-items: stretch;
+  }
+  .nav-actions {
+    grid-area: actions;
+    max-width: none;
+    justify-self: center;
+    gap: 5px;
+  }
 }
 *, *::before, *::after {
   scroll-behavior: auto !important;

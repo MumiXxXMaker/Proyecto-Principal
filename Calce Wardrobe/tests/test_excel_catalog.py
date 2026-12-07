@@ -1408,6 +1408,37 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('data-wizard-panel="2"', page)
         self.assertIn('data-wizard-panel="3"', page)
 
+    def test_mobile_app_navigation_links_main_views_and_account_settings(self):
+        home_page = renderizar_pagina({})
+        profile_page = renderizar_pagina({"view": "profile"})
+
+        def mobile_navigation(page):
+            start = page.index('<nav class="mobile-app-nav"')
+            end = page.index("</nav>", start) + len("</nav>")
+            return page[start:end]
+
+        home_navigation = mobile_navigation(home_page)
+        profile_navigation = mobile_navigation(profile_page)
+        labels = [
+            item.split("<span>", 1)[1].split("</span>", 1)[0]
+            for item in home_navigation.split("<a ")[1:]
+        ]
+
+        self.assertEqual(
+            ["Home", "Catálogo", "Tu Calce", "Probador", "Info", "Cuenta"],
+            labels,
+        )
+        self.assertIn('href="/?view=storefront" aria-current="page"', home_navigation)
+        self.assertIn('href="/?view=catalog&amp;preference=regular"', home_navigation)
+        self.assertIn('href="/?view=home"', home_navigation)
+        self.assertIn('href="/?view=try-on"', home_navigation)
+        self.assertIn('href="/?view=info"', home_navigation)
+        self.assertIn(
+            'href="/?view=profile#profile-account-data" aria-current="page"',
+            profile_navigation,
+        )
+        self.assertIn('aria-label="Cuenta, ajustes de cuenta"', profile_navigation)
+
     def test_supabase_account_controls_and_row_security_schema_are_present(self):
         page = renderizar_pagina({})
         schema = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
