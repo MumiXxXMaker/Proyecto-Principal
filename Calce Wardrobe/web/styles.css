@@ -2233,6 +2233,33 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 3px rg
 .aiuta-try-on-header h1 { margin: 6px 0 0; font-family: inherit; font-size: clamp(24px, 3vw, 34px); font-weight: 500; }
 .notice { margin: 16px 0 0; padding: 13px 15px; border-radius: 10px; color: #6d563e; background: #f7f0e5; font-size: 11px; line-height: 1.55; }
 footer { border-top: 1px solid var(--line); color: var(--muted); padding: 20px 0 28px; font-size: 10px; line-height: 1.6; }
+.android-app-download {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 16px;
+  color: var(--ink);
+  background: #eaf5fb;
+  font-size: 12px;
+  text-align: center;
+}
+.android-app-download[hidden] { display: none; }
+.android-app-download a {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 15px;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--green-deep);
+  font-weight: 700;
+  text-decoration: none;
+}
+.android-app-download a:hover { background: var(--accent-dark); }
+.android-app-download span { color: var(--muted); }
 @media (max-width: 850px) {
   .nav {
     grid-template-columns: minmax(0, 1fr) auto;

@@ -146,6 +146,85 @@ class DeploymentTests(unittest.TestCase):
                     "gzip",
                 )
 
+    def test_android_download_is_hidden_until_signed_apk_exists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "CalceWardrobe.apk"
+            with patch("web.servidor.ANDROID_APK_PATH", apk):
+                page = renderizar_pagina({})
+                self.assertIn(
+                    '<aside class="android-app-download" hidden',
+                    page,
+                )
+                apk.write_bytes(b"signed-apk-fixture")
+                page = renderizar_pagina({})
+
+            self.assertIn(
+                'href="/downloads/CalceWardrobe.apk" download="CalceWardrobe.apk"',
+                page,
+            )
+            self.assertNotIn(
+                '<aside class="android-app-download" hidden',
+                page,
+            )
+
+    def test_android_assets_and_download_routes_use_expected_content_types(self):
+        for path, content_type in (
+            ("/manifest.webmanifest", "application/manifest+json; charset=utf-8"),
+            ("/sw.js", "text/javascript; charset=utf-8"),
+            ("/offline.html", "text/html; charset=utf-8"),
+        ):
+            with self.subTest(path=path):
+                response = _FakeContentRequestHandler("")
+                response.path = path
+                MedidasRequestHandler.do_GET(response)
+                self.assertEqual(response.response_status, 200)
+                self.assertEqual(
+                    response.response_headers["Content-Type"],
+                    content_type,
+                )
+                if path in {"/sw.js", "/manifest.webmanifest"}:
+                    self.assertEqual(
+                        response.response_headers["Cache-Control"],
+                        "no-cache",
+                    )
+
+        with tempfile.TemporaryDirectory() as directory:
+            asset_links = Path(directory) / "assetlinks.json"
+            asset_links.write_text("[]", encoding="utf-8")
+            response = _FakeContentRequestHandler("")
+            response.path = "/.well-known/assetlinks.json"
+            with patch("web.servidor.ASSET_LINKS_PATH", asset_links):
+                MedidasRequestHandler.do_GET(response)
+            self.assertEqual(response.response_status, 200)
+            self.assertEqual(
+                response.response_headers["Content-Type"],
+                "application/json; charset=utf-8",
+            )
+            self.assertEqual(response.wfile.getvalue(), b"[]")
+
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "CalceWardrobe.apk"
+            apk.write_bytes(b"signed-apk-fixture")
+            response = _FakeContentRequestHandler("")
+            response.path = "/downloads/CalceWardrobe.apk"
+            with patch("web.servidor.ANDROID_APK_PATH", apk):
+                MedidasRequestHandler.do_GET(response)
+            self.assertEqual(response.response_status, 200)
+            self.assertEqual(
+                response.response_headers["Content-Type"],
+                "application/vnd.android.package-archive",
+            )
+            self.assertEqual(response.wfile.getvalue(), b"signed-apk-fixture")
+
+    def test_service_worker_only_caches_the_static_offline_fallback(self):
+        project = Path(__file__).resolve().parents[1]
+        service_worker = (project / "web" / "sw.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('cache.add("/offline.html")', service_worker)
+        self.assertNotIn("cache.put(", service_worker)
+        self.assertNotIn("cache.addAll(", service_worker)
+
     def test_static_assets_reuse_gzip_and_skip_compressing_images(self):
         with tempfile.TemporaryDirectory() as directory:
             asset = Path(directory) / "app.js"

@@ -8,8 +8,10 @@
   <meta name="supabase-publishable-key" content="{supabase_publishable_key}">
   <meta name="supabase-captcha-site-key" content="{supabase_captcha_site_key}">
   <title>Calce Wardrobe</title>
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/assets/calce-isotipo.png">
-  <link rel="stylesheet" href="/styles.css?v=mis-prendas-symbol-legend-1">
+  <link rel="apple-touch-icon" href="/assets/calce-app-192.png">
+  <link rel="stylesheet" href="/styles.css?v=android-pwa-1">
 </head>
 <body>
   <header><div class="wrap nav">
@@ -66,6 +68,12 @@
       </details>
     </div>
   </div></header>
+  <aside class="android-app-download" {android_app_download_hidden}
+    aria-label="Aplicación Android">
+    <a href="/downloads/CalceWardrobe.apk" download="CalceWardrobe.apk">
+      Descargar app para Android</a>
+    <span>Android podría pedir permiso para instalar desde este navegador.</span>
+  </aside>
   <p class="visually-hidden" data-cart-status role="status" aria-live="polite"></p>
   <dialog class="saved-calce-profiles-dialog" data-saved-calce-profiles-dialog
     aria-labelledby="saved-calce-profiles-title">
@@ -822,6 +830,6 @@
       </div>
     </form>
   </dialog>
-  <script src="/app.js?v=try-on-provider-availability-1" defer></script>
+  <script src="/app.js?v=android-pwa-1" defer></script>
 </body>
 </html>

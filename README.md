@@ -4,7 +4,7 @@ Aplicación web para orientar la elección de prendas: combina análisis visual
 de color, recomendaciones de calce según medidas y un catálogo con productos
 de Vestua, Tricot y Paris. Incluye un probador virtual opcional.
 
-**Vista previa:** [Abrir Calce Wardrobe](https://calcewardrobe-8os6.onrender.com/).
+**Vista previa:** [Abrir Calce Wardrobe](https://calcewardrobe1.onrender.com/).
 El servicio gratuito de Render puede tardar en reactivarse después de un período
 sin uso.
 
@@ -15,6 +15,7 @@ sin uso.
 
 - [Descripción y funciones](#descripción-y-funciones)
 - [Instalación y requisitos](#instalación-y-requisitos)
+- [Aplicación Android](#aplicación-android)
 - [Uso](#uso)
 - [Copias de seguridad](#copias-de-seguridad)
 - [Tecnologías](#tecnologías)
@@ -59,6 +60,55 @@ de instalar las dependencias Python.
 
 La cámara requiere permiso del navegador y un contexto seguro: usa `localhost`
 en este equipo o publica la aplicación con HTTPS.
+
+## Aplicación Android
+
+La web incluye un manifiesto PWA y un modo de conexión limitada con una página
+offline estática. El APK se genera como **Trusted Web Activity (TWA)** para
+`com.calcewardrobe.app` y abre
+`https://calcewardrobe1.onrender.com/`. El botón de descarga solo aparece
+cuando el APK firmado ya está publicado en la rama de despliegue de Render.
+La app requiere Android 7.0 (API 24) o posterior. El proyecto fija Gradle 8.13
+mediante el wrapper `android/gradlew`; para compilaciones locales usa JDK 17 y
+Android SDK Platform 36. `android/local.properties` es una configuración local
+ignorada por Git.
+
+Para generar la primera versión, crea una keystore de lanzamiento **fuera del
+repositorio** y respáldala en un lugar seguro. Nunca la compartas por chat ni
+la subas a Git:
+
+```bash
+mkdir -p "$HOME/.calcewardrobe/android"
+keytool -genkeypair -v \
+  -keystore "$HOME/.calcewardrobe/android/calcewardrobe-release.jks" \
+  -alias calcewardrobe -keyalg RSA -keysize 2048 -validity 10000
+base64 < "$HOME/.calcewardrobe/android/calcewardrobe-release.jks" \
+  | tr -d '\n' > "$HOME/.calcewardrobe/android/keystore.base64"
+```
+
+En GitHub, abre **Settings → Secrets and variables → Actions** y crea los
+secrets `ANDROID_KEYSTORE_BASE64` (contenido del archivo `keystore.base64`),
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`.
+El archivo base64 contiene la keystore codificada, no cifrada: trátalo como un
+secreto y no lo compartas.
+Guarda también una copia protegida de la keystore y sus contraseñas: sin la
+misma clave no se podrán publicar actualizaciones compatibles del APK.
+
+Después de publicar los archivos de esta implementación en
+`deploy/calce-matices-publica`, ejecuta manualmente **Build Android APK** en
+**Actions**, seleccionando esa rama. El workflow firma el APK, genera
+`/.well-known/assetlinks.json` con la huella de esa firma y agrega ambos
+archivos a la rama; Render los servirá tras el siguiente despliegue. El workflow
+requiere los cuatro secrets y solo se ejecuta desde esa rama. Android puede
+pedir permiso para instalar aplicaciones descargadas desde el navegador; el
+usuario debe aprobarlo explícitamente en el dispositivo.
+
+La compilación requiere los secrets de firma y permisos de escritura del token
+de Actions. No se incluye una keystore ni un APK prefirmado en el repositorio,
+por lo que el enlace no estará disponible hasta que el workflow finalice
+correctamente y Render publique sus artefactos. Una vez desplegado, la descarga
+estará en
+<https://calcewardrobe1.onrender.com/downloads/CalceWardrobe.apk>.
 
 ### Variables de entorno
 
@@ -133,7 +183,7 @@ contraseñas. El Supabase alojado se configura por separado en su panel:
 replica estos controles y permite solo las URL HTTPS de redirección necesarias.
 La app admite hCaptcha para iniciar sesión, crear cuentas, reenviar la
 confirmación y solicitar recuperación. Para activarlo, configura el dominio en
-hCaptcha (incluye `calcewardrobe-8os6.onrender.com`; para pruebas locales usa
+hCaptcha (incluye `calcewardrobe1.onrender.com`; para pruebas locales usa
 un hostname permitido por hCaptcha, por ejemplo mediante un túnel HTTPS), añade
 la **Sitekey pública** como `SUPABASE_CAPTCHA_SITE_KEY` en Render y configura
 el proveedor hCaptcha con la **Secret key** en
@@ -159,7 +209,7 @@ Render. Al crear o sincronizar el Blueprint, configura los secretos y variables
 de entorno que necesite tu instancia. Agrega el dominio HTTPS de la app a las
 URL de redirección permitidas en Supabase para habilitar confirmación de correo
 y recuperación de contraseña. Para el sitio publicado, configura `Site URL` en
-`https://calcewardrobe-8os6.onrender.com/` y permite esa URL raíz en
+`https://calcewardrobe1.onrender.com/` y permite esa URL raíz en
 **Authentication → URL Configuration → Redirect URLs**. Para desarrollo local,
 permite `http://127.0.0.1:4173/`. Al confirmar el correo en el mismo navegador,
 la app recupera la sesión y vuelve a la vista solicitada.

@@ -1,0 +1,105 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/deploy/calce-matices-publica'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK platform
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare release signing and Digital Asset Links
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+
+          signing_dir="$RUNNER_TEMP/calcewardrobe-signing"
+          mkdir -p "$signing_dir"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$signing_dir/release.jks"
+          keytool -list -keystore "$signing_dir/release.jks" \
+            -alias "$ANDROID_KEY_ALIAS" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null
+          fingerprint="$(
+            keytool -list -v -keystore "$signing_dir/release.jks" \
+              -alias "$ANDROID_KEY_ALIAS" \
+              -storepass "$ANDROID_KEYSTORE_PASSWORD" 2>/dev/null |
+              awk -F': ' '/SHA256:/ { gsub(":", "", $2); print $2; exit }'
+          )"
+          if ! [[ "$fingerprint" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "No se pudo obtener la huella SHA-256 del certificado de firma." >&2
+            exit 1
+          fi
+          fingerprint="$(printf '%s' "$fingerprint" | sed 's/../&:/g; s/:$//')"
+
+          mkdir -p "Calce Wardrobe/web/.well-known"
+          cat > "Calce Wardrobe/web/.well-known/assetlinks.json" <<EOF
+          [
+            {
+              "relation": ["delegate_permission/common.handle_all_urls"],
+              "target": {
+                "namespace": "android_app",
+                "package_name": "com.calcewardrobe.app",
+                "sha256_cert_fingerprints": ["$fingerprint"]
+              }
+            }
+          ]
+          EOF
+          python3 -m json.tool \
+            "Calce Wardrobe/web/.well-known/assetlinks.json" >/dev/null
+          echo "ANDROID_KEYSTORE_PATH=$signing_dir/release.jks" >> "$GITHUB_ENV"
+          echo "ANDROID_VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "ANDROID_VERSION_NAME=1.0.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./android/gradlew --no-daemon -p android :app:assembleRelease
+      - name: Copy and publish APK
+        run: |
+          set -euo pipefail
+          mkdir -p "Calce Wardrobe/web/downloads"
+          cp android/app/build/outputs/apk/release/app-release.apk \
+            "Calce Wardrobe/web/downloads/CalceWardrobe.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CalceWardrobe-Android-${{ github.run_number }}
+          path: Calce Wardrobe/web/downloads/CalceWardrobe.apk
+          if-no-files-found: error
+      - name: Commit APK and Digital Asset Links to deploy branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add \
+            "Calce Wardrobe/web/downloads/CalceWardrobe.apk" \
+            "Calce Wardrobe/web/.well-known/assetlinks.json"
+          git commit -m "Build Android APK ${GITHUB_RUN_NUMBER}"
+          git push origin "HEAD:refs/heads/deploy/calce-matices-publica"

@@ -1,3 +1,12 @@
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" })
+      .catch(error => {
+        console.error("No se pudo registrar el modo sin conexión.", error);
+      });
+  }, { once: true });
+}
+
 let resolveAuthStateReady;
 window.calceAuthStateReady = new Promise(resolve => {
   resolveAuthStateReady = resolve;

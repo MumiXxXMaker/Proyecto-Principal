@@ -45,6 +45,8 @@ from prendas import (
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIRECTORY = Path(__file__).resolve().parent
+ANDROID_APK_PATH = WEB_DIRECTORY / "downloads" / "CalceWardrobe.apk"
+ASSET_LINKS_PATH = WEB_DIRECTORY / ".well-known" / "assetlinks.json"
 
 
 @lru_cache(maxsize=16)
@@ -4415,6 +4417,9 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
         favorites_panel_hidden=(
             ' hidden' if active_view != "favorites" else ""
         ),
+        android_app_download_hidden=(
+            'hidden' if not ANDROID_APK_PATH.is_file() else ""
+        ),
     )
 
 
@@ -4467,6 +4472,41 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
                 WEB_DIRECTORY / "app.js",
                 "text/javascript; charset=utf-8",
                 cache_control="public, max-age=31536000, immutable",
+            )
+            return
+        if parsed.path == "/manifest.webmanifest":
+            self._send_static_file(
+                WEB_DIRECTORY / "manifest.webmanifest",
+                "application/manifest+json; charset=utf-8",
+                cache_control="no-cache",
+            )
+            return
+        if parsed.path == "/sw.js":
+            self._send_static_file(
+                WEB_DIRECTORY / "sw.js",
+                "text/javascript; charset=utf-8",
+                cache_control="no-cache",
+            )
+            return
+        if parsed.path == "/offline.html":
+            self._send_static_file(
+                WEB_DIRECTORY / "offline.html",
+                "text/html; charset=utf-8",
+                cache_control="no-cache",
+            )
+            return
+        if parsed.path == "/.well-known/assetlinks.json":
+            self._send_static_file(
+                ASSET_LINKS_PATH,
+                "application/json; charset=utf-8",
+                cache_control="public, max-age=300",
+            )
+            return
+        if parsed.path == "/downloads/CalceWardrobe.apk":
+            self._send_static_file(
+                ANDROID_APK_PATH,
+                "application/vnd.android.package-archive",
+                cache_control="no-cache",
             )
             return
         if parsed.path.startswith("/assets/"):
