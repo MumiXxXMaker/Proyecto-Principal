@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/assets/calce-isotipo.png">
   <link rel="apple-touch-icon" href="/assets/calce-app-192.png">
-  <link rel="stylesheet" href="/styles.css?v=android-pwa-1">
+  <link rel="stylesheet" href="/styles.css?v=android-download-1">
 </head>
 <body>
   <header><div class="wrap nav">
@@ -66,14 +66,12 @@
           <button type="button" data-supabase-sign-out hidden>Cerrar sesión</button>
         </div>
       </details>
+      <a class="android-app-download-nav"
+        href="/downloads/CalceWardrobe.apk" download="CalceWardrobe.apk"
+        aria-label="Descargar la aplicación para Android" {android_app_download_hidden}>
+        Descargar app</a>
     </div>
   </div></header>
-  <aside class="android-app-download" {android_app_download_hidden}
-    aria-label="Aplicación Android">
-    <a href="/downloads/CalceWardrobe.apk" download="CalceWardrobe.apk">
-      Descargar app para Android</a>
-    <span>Android podría pedir permiso para instalar desde este navegador.</span>
-  </aside>
   <p class="visually-hidden" data-cart-status role="status" aria-live="polite"></p>
   <dialog class="saved-calce-profiles-dialog" data-saved-calce-profiles-dialog
     aria-labelledby="saved-calce-profiles-title">
@@ -94,6 +92,12 @@
   <main>
     <section id="storefront-panel" data-page-panel="storefront"{storefront_panel_hidden}>
       {storefront_content}
+      <aside class="android-app-download" {android_app_download_hidden}
+        aria-label="Aplicación Android">
+        <a href="/downloads/CalceWardrobe.apk" download="CalceWardrobe.apk">
+          Descargar app para Android</a>
+        <span>Android podría pedir permiso para instalar desde este navegador.</span>
+      </aside>
     </section>
     <div class="wrap">
     <div id="home-panel" class="{home_panel_class}" data-page-panel="home"{home_panel_hidden}>

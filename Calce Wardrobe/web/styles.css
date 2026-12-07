@@ -181,6 +181,25 @@ header {
   justify-content: flex-end;
   gap: 8px;
 }
+.android-app-download-nav {
+  display: inline-flex;
+  flex: 0 0 auto;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--green-deep);
+  font-size: 10px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.android-app-download-nav:hover { background: var(--accent-dark); }
+.android-app-download-nav[hidden] { display: none; }
 .cart-link {
   position: relative;
   display: grid;
@@ -2260,6 +2279,12 @@ footer { border-top: 1px solid var(--line); color: var(--muted); padding: 20px 0
 }
 .android-app-download a:hover { background: var(--accent-dark); }
 .android-app-download span { color: var(--muted); }
+#storefront-panel > .android-app-download {
+  width: min(760px, calc(100% - 32px));
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
 @media (max-width: 850px) {
   .nav {
     grid-template-columns: minmax(0, 1fr) auto;

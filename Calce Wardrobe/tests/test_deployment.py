@@ -155,12 +155,26 @@ class DeploymentTests(unittest.TestCase):
                     '<aside class="android-app-download" hidden',
                     page,
                 )
+                self.assertRegex(
+                    page,
+                    r'<a class="android-app-download-nav"[^>]*hidden[^>]*>',
+                )
+                self.assertEqual(
+                    page.count(
+                        'href="/downloads/CalceWardrobe.apk" download="CalceWardrobe.apk"'
+                    ),
+                    2,
+                )
                 apk.write_bytes(b"signed-apk-fixture")
                 page = renderizar_pagina({})
 
             self.assertIn(
                 'href="/downloads/CalceWardrobe.apk" download="CalceWardrobe.apk"',
                 page,
+            )
+            self.assertNotRegex(
+                page,
+                r'<a class="android-app-download-nav"[^>]*hidden[^>]*>',
             )
             self.assertNotIn(
                 '<aside class="android-app-download" hidden',
