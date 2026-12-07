@@ -4377,6 +4377,9 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
         catalog_link_current=' aria-current="page"' if active_view == "catalog" else "",
         try_on_link_current=' aria-current="page"' if active_view == "try-on" else "",
         info_link_current=' aria-current="page"' if active_view == "info" else "",
+        profile_link_current=(
+            ' aria-current="page"' if active_view == "profile" else ""
+        ),
         cart_link_current=' aria-current="page"' if active_view == "cart" else "",
         favorites_link_current=(
             'aria-current="page"' if active_view == "favorites" else ""

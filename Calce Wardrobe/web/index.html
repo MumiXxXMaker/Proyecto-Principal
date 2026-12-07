@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/assets/calce-isotipo.png">
   <link rel="apple-touch-icon" href="/assets/calce-app-192.png">
-  <link rel="stylesheet" href="/styles.css?v=android-download-1">
+  <link rel="stylesheet" href="/styles.css?v=mobile-app-nav-1">
 </head>
 <body>
   <header><div class="wrap nav">
@@ -771,6 +771,49 @@
       </div>
     </section>
   </div></main>
+  <nav class="mobile-app-nav" aria-label="Navegación principal de la app">
+    <a href="{storefront_url}"{storefront_link_current}>
+      <svg class="mobile-app-nav-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+        <path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-6h6v6" />
+      </svg>
+      <span>Home</span>
+    </a>
+    <a href="{catalog_tab_url}"{catalog_link_current}>
+      <svg class="mobile-app-nav-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+        <path d="M5 8h14l1 13H4L5 8Z" />
+        <path d="M9 9V6a3 3 0 0 1 6 0v3" />
+      </svg>
+      <span>Catálogo</span>
+    </a>
+    <a href="{home_tab_url}"{home_link_current}>
+      <svg class="mobile-app-nav-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+        <path d="m4 17 13-13 3 3L7 20H4v-3Z" />
+        <path d="m13 8 3 3m-7 0 2 2" />
+      </svg>
+      <span>Tu Calce</span>
+    </a>
+    <a href="{try_on_tab_url}"{try_on_link_current}>
+      <svg class="mobile-app-nav-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+        <path d="m7 4-4 3 3 5 3-2v10h6V10l3 2 3-5-4-3-3 2h-4L7 4Z" />
+      </svg>
+      <span>Probador</span>
+    </a>
+    <a href="{info_tab_url}"{info_link_current}>
+      <svg class="mobile-app-nav-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5m0-8h.01" />
+      </svg>
+      <span>Info</span>
+    </a>
+    <a href="/?view=profile#profile-account-data"{profile_link_current}
+      aria-label="Cuenta, ajustes de cuenta">
+      <svg class="mobile-app-nav-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+        <circle cx="12" cy="8" r="3.5" />
+        <path d="M5 21a7 7 0 0 1 14 0" />
+      </svg>
+      <span>Cuenta</span>
+    </a>
+  </nav>
   <dialog class="profile-payment-dialog" data-payment-dialog
     aria-labelledby="profile-payment-form-title">
     <p class="profile-payment-notice">
