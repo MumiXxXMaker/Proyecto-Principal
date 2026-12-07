@@ -4,7 +4,7 @@ Aplicación web para orientar la elección de prendas: combina análisis visual
 de color, recomendaciones de calce según medidas y un catálogo con productos
 de Vestua, Tricot y Paris. Incluye un probador virtual opcional.
 
-**Vista previa:** [Abrir Calce + Matices](https://calce-matices-publica.onrender.com).
+**Vista previa:** [Abrir Calce Wardrobe](https://calcewardrobe-8os6.onrender.com/).
 El servicio gratuito de Render puede tardar en reactivarse después de un período
 sin uso.
 
@@ -148,7 +148,11 @@ El archivo [`render.yaml`](./render.yaml) define un servicio web gratuito en
 Render. Al crear o sincronizar el Blueprint, configura los secretos y variables
 de entorno que necesite tu instancia. Agrega el dominio HTTPS de la app a las
 URL de redirección permitidas en Supabase para habilitar confirmación de correo
-y recuperación de contraseña.
+y recuperación de contraseña. Para el sitio publicado, configura `Site URL` en
+`https://calcewardrobe-8os6.onrender.com/` y permite esa URL raíz en
+**Authentication → URL Configuration → Redirect URLs**. Para desarrollo local,
+permite `http://127.0.0.1:4173/`. Al confirmar el correo en el mismo navegador,
+la app recupera la sesión y vuelve a la vista solicitada.
 
 Para configurar el esquema de base de datos, ejecuta
 [`supabase/schema.sql`](./Calce%20Wardrobe/supabase/schema.sql)

@@ -1797,6 +1797,11 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('searchParams.set("auth_action", "update-password")', app_script)
         self.assertIn('event === "PASSWORD_RECOVERY"', app_script)
         self.assertIn("auth.updateUser({ password })", app_script)
+        self.assertIn('error?.code === "same_password"', app_script)
+        self.assertIn(
+            "La nueva contraseña debe ser diferente de la contraseña anterior.",
+            app_script,
+        )
         self.assertIn("recoveryEmail.toLowerCase()", app_script)
         self.assertIn('scope: "local"', app_script)
         self.assertIn(

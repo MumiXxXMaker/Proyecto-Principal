@@ -2516,8 +2516,23 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       }
       passwordInput.autocomplete = creatingAccount ? "new-password" : "current-password";
     };
+    const authCodeVerifierSuffix = "-code-verifier";
+    const authCodeVerifierLifetimeMs = 24 * 60 * 60 * 1000;
+    const isAuthCodeVerifier = key => key.endsWith(authCodeVerifierSuffix);
+    const authCodeVerifierExpiryKey = key => `${key}-expires-at`;
     const authStorage = {
       getItem: async key => {
+        if (isAuthCodeVerifier(key)) {
+          const expiryKey = authCodeVerifierExpiryKey(key);
+          const codeVerifier = window.localStorage.getItem(key);
+          const expiresAt = Number(window.localStorage.getItem(expiryKey));
+          if (!codeVerifier || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+            window.localStorage.removeItem(key);
+            window.localStorage.removeItem(expiryKey);
+            return null;
+          }
+          return codeVerifier;
+        }
         const persistentSession = window.localStorage.getItem(key);
         if (persistentSession !== null) {
           rememberSessionInput.checked = true;
@@ -2526,6 +2541,14 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         return window.sessionStorage.getItem(key);
       },
       setItem: async (key, value) => {
+        if (isAuthCodeVerifier(key)) {
+          window.localStorage.setItem(key, value);
+          window.localStorage.setItem(
+            authCodeVerifierExpiryKey(key),
+            String(Date.now() + authCodeVerifierLifetimeMs),
+          );
+          return;
+        }
         const selectedStorage = rememberSessionInput.checked
           ? window.localStorage
           : window.sessionStorage;
@@ -2538,6 +2561,9 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       removeItem: async key => {
         window.localStorage.removeItem(key);
         window.sessionStorage.removeItem(key);
+        if (isAuthCodeVerifier(key)) {
+          window.localStorage.removeItem(authCodeVerifierExpiryKey(key));
+        }
       },
     };
     const readPalette = () => {
@@ -3061,7 +3087,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
           confirmPasswordInput.value = "";
           setAuthMode("sign-in");
           showAccountStatus(
-            "Cuenta creada. Confirma tu correo con el enlace enviado; después podrás iniciar sesión.",
+            "Cuenta creada. Confirma tu correo con el enlace enviado; al volver a la app, iniciarás sesión automáticamente.",
           );
         } else {
           showAccountStatus("Cuenta creada. Recuperando tu perfil…");
@@ -3235,7 +3261,13 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
           "Contraseña actualizada. Inicia sesión con tu nueva contraseña.",
         );
       } catch (error) {
-        showAccountStatus(`No se pudo actualizar la contraseña: ${error.message}`);
+        if (error?.code === "same_password") {
+          showAccountStatus(
+            "La nueva contraseña debe ser diferente de la contraseña anterior.",
+          );
+        } else {
+          showAccountStatus(`No se pudo actualizar la contraseña: ${error.message}`);
+        }
         console.error("No se pudo actualizar la contraseña de Supabase.", error);
       } finally {
         updatePasswordButton.disabled = false;

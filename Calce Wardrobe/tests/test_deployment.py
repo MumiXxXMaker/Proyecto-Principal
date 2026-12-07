@@ -300,6 +300,10 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("data-supabase-resend-email-confirmation", page)
         self.assertNotIn("supabase-email-otp-code", page)
         self.assertIn("detectSessionInUrl: true", app_script)
+        self.assertIn('key.endsWith(authCodeVerifierSuffix)', app_script)
+        self.assertIn("authCodeVerifierLifetimeMs = 24 * 60 * 60 * 1000", app_script)
+        self.assertIn("window.localStorage.setItem(key, value)", app_script)
+        self.assertIn("window.location.assign(authReturnUrl)", app_script)
         self.assertNotIn("supabaseClient.auth.verifyOtp({", app_script)
         self.assertIn('type: "signup"', app_script)
         self.assertIn("supabaseClient.auth.resend({", app_script)
@@ -314,7 +318,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('else if (!data.session)', signup_handler)
         self.assertIn('setAuthMode("sign-in");', signup_handler)
         self.assertIn("Cuenta creada. Confirma tu correo", signup_handler)
-        self.assertIn("después podrás iniciar sesión.", signup_handler)
+        self.assertIn("iniciarás sesión automáticamente.", signup_handler)
         self.assertNotIn("showEmailConfirmationPrompt(values.email)", signup_handler)
 
     def test_existing_email_signup_does_not_show_confirmation_success(self):
