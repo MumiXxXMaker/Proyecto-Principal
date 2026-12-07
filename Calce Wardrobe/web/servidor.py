@@ -115,7 +115,11 @@ except ValueError as error:
     raise RuntimeError("CLAMAV_PORT debe ser un puerto válido.") from error
 if not 1 <= CLAMAV_PORT <= 65535:
     raise RuntimeError("CLAMAV_PORT debe ser un puerto válido.")
-CLAMAV_REQUIRED_VALUE = os.environ.get("CLAMAV_REQUIRED", "false").strip().lower()
+CLAMAV_REQUIRED_DEFAULT = "true" if IS_RENDER else "false"
+CLAMAV_REQUIRED_VALUE = os.environ.get(
+    "CLAMAV_REQUIRED",
+    CLAMAV_REQUIRED_DEFAULT,
+).strip().lower()
 if CLAMAV_REQUIRED_VALUE not in {"true", "false"}:
     raise RuntimeError("CLAMAV_REQUIRED debe ser true o false.")
 CLAMAV_REQUIRED = CLAMAV_REQUIRED_VALUE == "true"
@@ -1643,13 +1647,21 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '</select>'
         '</label>'
         '<p class="try-on-status" data-vton-custom-status role="status" '
-        'aria-live="polite">Usa + para seleccionar una prenda superior y una inferior; '
-        'luego pulsa Probar mi prenda. Asegúrate de haber elegido tu foto personal '
-        'en Tu Calce.</p>'
+        'aria-live="polite"></p>'
         '</div>'
         '<section class="try-on-closet-management" aria-label="Administrar prendas y conjuntos">'
         '<section class="try-on-closet-library" aria-labelledby="closet-library-title">'
         '<h2 id="closet-library-title">Mis prendas guardadas</h2>'
+        '<ul class="closet-garment-legend" aria-label="Significado de los símbolos">'
+        '<li><span class="closet-garment-legend-symbol" aria-hidden="true">↻</span>'
+        '<span>Probar la prenda</span></li>'
+        '<li><span class="closet-garment-legend-symbol" aria-hidden="true">+</span>'
+        '<span>Seleccionar para un conjunto</span></li>'
+        '<li><span class="closet-garment-legend-symbol" aria-hidden="true">✓</span>'
+        '<span>Prenda seleccionada; tocar para quitarla</span></li>'
+        '<li><span class="closet-garment-legend-symbol closet-garment-legend-remove" '
+        'aria-hidden="true">-</span><span>Retirar de Mis Prendas</span></li>'
+        '</ul>'
         '<div class="closet-garment-groups">'
         '<section class="closet-garment-group" aria-labelledby="closet-upper-title">'
         '<h3 id="closet-upper-title">Prenda Superior</h3>'
@@ -5605,6 +5617,30 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Vary", "Accept-Encoding")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header(
+            "Permissions-Policy",
+            "camera=(self), microphone=(), geolocation=()",
+        )
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; "
+            "script-src 'self' https://cdn.jsdelivr.net; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: blob: https:; "
+            "connect-src 'self' https:; "
+            "media-src 'self' blob:; "
+            "object-src 'none'; base-uri 'self'; "
+            "form-action 'self' https:; frame-ancestors 'none'",
+        )
+        if IS_RENDER:
+            self.send_header(
+                "Strict-Transport-Security",
+                "max-age=31536000",
+            )
         if cache_control:
             self.send_header("Cache-Control", cache_control)
         if compressed:

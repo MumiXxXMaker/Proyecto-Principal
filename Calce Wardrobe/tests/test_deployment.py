@@ -209,6 +209,33 @@ class DeploymentTests(unittest.TestCase):
             )
             self.assertNotIn("Content-Encoding", image_response.response_headers)
 
+    def test_responses_include_security_headers_and_render_hsts(self):
+        response = _FakeContentRequestHandler("")
+        with patch("web.servidor.IS_RENDER", True):
+            MedidasRequestHandler._send_content(
+                response,
+                b"ok",
+                "text/plain; charset=utf-8",
+            )
+
+        self.assertEqual(
+            response.response_headers["X-Content-Type-Options"],
+            "nosniff",
+        )
+        self.assertEqual(response.response_headers["X-Frame-Options"], "DENY")
+        self.assertEqual(
+            response.response_headers["Referrer-Policy"],
+            "strict-origin-when-cross-origin",
+        )
+        self.assertEqual(
+            response.response_headers["Strict-Transport-Security"],
+            "max-age=31536000",
+        )
+        self.assertIn(
+            "frame-ancestors 'none'",
+            response.response_headers["Content-Security-Policy"],
+        )
+
     def test_private_image_upload_normalizes_images_and_restricts_user_paths(self):
         source = BytesIO()
         Image.new("RGBA", (2300, 1600), (20, 40, 60, 120)).save(
@@ -250,7 +277,7 @@ class DeploymentTests(unittest.TestCase):
 
     def test_supabase_cdn_version_matches_the_npm_lockfile(self):
         project = Path(__file__).resolve().parents[2]
-        app_script = (project / "Calce y Matices Integrado" / "web" / "app.js")
+        app_script = (project / "Calce Wardrobe" / "web" / "app.js")
         package_lock = json.loads(
             (project / "package-lock.json").read_text(encoding="utf-8")
         )
@@ -495,6 +522,19 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('data-vton-saved-garments="upper_body"', closet)
         self.assertIn('data-vton-saved-garments="lower_body"', closet)
         self.assertIn(
+            '<ul class="closet-garment-legend" '
+            'aria-label="Significado de los símbolos">',
+            closet,
+        )
+        for symbol, meaning in (
+            ("↻", "Probar la prenda"),
+            ("+", "Seleccionar para un conjunto"),
+            ("✓", "Prenda seleccionada; tocar para quitarla"),
+            ("-", "Retirar de Mis Prendas"),
+        ):
+            self.assertIn(f">{symbol}</span>", closet)
+            self.assertIn(meaning, closet)
+        self.assertIn(
             'selectButton.dataset.vtonClosetGarmentSelect = "";',
             app_script,
         )
@@ -532,6 +572,7 @@ class DeploymentTests(unittest.TestCase):
             '.closet-garment-card .closet-garment-select[aria-pressed="true"]',
             style_sheet,
         )
+        self.assertIn(".closet-garment-legend {", style_sheet)
         self.assertIn(
             ".closet-garment-select:hover .closet-garment-image-tooltip",
             style_sheet,
@@ -708,8 +749,12 @@ class DeploymentTests(unittest.TestCase):
             1,
         )[0]
 
-        self.assertIn(
+        self.assertNotIn(
             "Usa + para seleccionar una prenda superior y una inferior",
+            page,
+        )
+        self.assertIn(
+            'data-vton-custom-status role="status" aria-live="polite"></p>',
             page,
         )
         self.assertIn("selectedClosetOutfitGarmentIds()", try_button_handler)

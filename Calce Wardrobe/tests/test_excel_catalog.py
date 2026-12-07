@@ -2184,7 +2184,7 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn("name: calce-matices-publica", render_config)
         self.assertIn("healthCheckPath: /healthz", render_config)
         self.assertNotIn("APP_ACCESS_PASSWORD", render_config)
-        self.assertIn("rootDir: Calce y Matices Integrado", render_config)
+        self.assertIn("rootDir: Calce Wardrobe", render_config)
 
     def test_local_env_file_loads_values_without_overriding_existing_environment(self):
         with tempfile.TemporaryDirectory() as directory:

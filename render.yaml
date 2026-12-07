@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     branch: deploy/calce-matices-publica
-    rootDir: Calce y Matices Integrado
+    rootDir: Calce Wardrobe
     buildCommand: python -m pip install -r requirements.txt
     startCommand: python app.py
     healthCheckPath: /healthz
@@ -13,6 +13,12 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
+      - key: CLAMAV_HOST
+        sync: false
+      - key: CLAMAV_PORT
+        value: "3310"
+      - key: CLAMAV_REQUIRED
+        value: "true"
       - key: RAPIDAPI_KEY
         sync: false
       - key: DATATOBIZ_RAPIDAPI_KEY

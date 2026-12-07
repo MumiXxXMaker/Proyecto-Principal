@@ -4612,6 +4612,26 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     vton4: "Virtual Try On 4 procesa una prenda por solicitud.",
     clothing_tryon: "Clothing Try-On API procesa una prenda superior, inferior o vestido por solicitud.",
   };
+  const updateTryOnProviderAvailability = (providerSelect, categories) => {
+    if (!providerSelect) return;
+    const selectedCategories = Array.from(new Set(categories));
+    providerSelect.querySelectorAll("option").forEach(option => {
+      option.disabled = (
+        option.value === "datatobiz"
+        && selectedCategories.length > 0
+        && (
+          selectedCategories.length !== 1
+          || selectedCategories[0] !== "upper_body"
+        )
+      ) || (
+        ["diffusion", "vton4", "clothing_tryon"].includes(option.value)
+        && selectedCategories.length > 1
+      );
+    });
+    if (providerSelect.selectedOptions[0]?.disabled) {
+      providerSelect.value = "automatic";
+    }
+  };
   const updateTryOnProviderHelp = (
     providerSelect,
     providerHelp,
@@ -4627,14 +4647,42 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     tryOnProviderHelp,
     tryOnGenderField,
   );
-  const updateClosetTryOnProviderHelp = () => updateTryOnProviderHelp(
-    tryOnClosetProviderSelect,
-    tryOnClosetProviderHelp,
-    tryOnClosetGenderField,
-  );
+  const updateStoreTryOnProviderAvailability = () => {
+    updateTryOnProviderAvailability(
+      tryOnProviderSelect,
+      Array.from(tryOnProductSelect?.selectedOptions || [])
+        .filter(option => option.value)
+        .map(option => option.dataset.category)
+        .filter(Boolean),
+    );
+    updateStoreTryOnProviderHelp();
+  };
+  const updateClosetTryOnProviderHelp = () => {
+    const selectedCategories = Array.from(
+      tryOnPanel?.querySelectorAll(
+        '[data-vton-closet-garment-select][aria-pressed="true"], '
+          + '.closet-outfit-garment-option[aria-pressed="true"]',
+      ) || [],
+      button => button.closest("[data-vton-closet-outfit-options]")
+        ?.dataset.vtonClosetOutfitOptions
+        || button.closest("[data-vton-saved-garments]")
+          ?.dataset.vtonSavedGarments,
+    ).filter(Boolean);
+    updateTryOnProviderAvailability(
+      tryOnClosetProviderSelect,
+      selectedCategories.length
+        ? selectedCategories
+        : [tryOnCustomGarmentCategory?.value || "upper_body"],
+    );
+    updateTryOnProviderHelp(
+      tryOnClosetProviderSelect,
+      tryOnClosetProviderHelp,
+      tryOnClosetGenderField,
+    );
+  };
   tryOnProviderSelect?.addEventListener("change", updateStoreTryOnProviderHelp);
   tryOnClosetProviderSelect?.addEventListener("change", updateClosetTryOnProviderHelp);
-  updateStoreTryOnProviderHelp();
+  updateStoreTryOnProviderAvailability();
   updateClosetTryOnProviderHelp();
   const paletteStorageKey = "matices-wizard-palette";
   const calcePhotoBucket = "user-profile-photos";
@@ -4734,6 +4782,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       tryOnClosetOutfitSaveButton.disabled =
         selectedClosetOutfitGarmentIds().length === 0;
     }
+    updateClosetTryOnProviderHelp();
     updateClosetOutfitTryOnButton();
   };
   const updateClosetOutfitTryOnButton = () => {
@@ -6540,6 +6589,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   });
 
   tryOnProductSelect?.addEventListener("change", () => {
+    updateStoreTryOnProviderAvailability();
     if (tryOnGenerateButton) {
       tryOnGenerateButton.disabled = (
         !selectedPhoto
@@ -6919,6 +6969,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (tryOnCustomGarmentCategory) {
       tryOnCustomGarmentCategory.value = garment.category;
     }
+    updateClosetTryOnProviderHelp();
     if (tryOnCustomResult) tryOnCustomResult.hidden = true;
     setCustomGarmentPreview(file, garment.id, garment.name);
     if (tryOnCustomStatus) {
@@ -7417,6 +7468,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     () => void saveCurrentClosetGarment(),
   );
   tryOnCustomGarmentCategory?.addEventListener("change", () => {
+    updateClosetTryOnProviderHelp();
     if (customGarmentSavedId) {
       customGarmentSavedId = null;
       updateCustomTryOnButton();
