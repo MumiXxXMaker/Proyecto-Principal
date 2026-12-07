@@ -2403,6 +2403,21 @@ class ExcelCatalogTests(unittest.TestCase):
         )
         self.assertNotIn("Referencia usada:", search_result["cards"])
 
+    def test_home_storefront_sections_are_hidden_on_mobile_only(self):
+        storefront_page = renderizar_pagina({})
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+        mobile_styles = styles.rsplit("@media (max-width: 760px) {", 1)[1]
+
+        self.assertIn('<span class="eyebrow">Explora por estilo</span>', storefront_page)
+        self.assertIn('<span class="eyebrow">Nuestra forma de verlo</span>', storefront_page)
+        self.assertRegex(
+            mobile_styles,
+            r"#storefront-panel \.storefront-section,\s*"
+            r"#storefront-panel \.storefront-story\s*\{\s*display: none;\s*\}",
+        )
+        self.assertNotIn("#storefront-panel .storefront-how-to", mobile_styles)
+        self.assertNotIn("#storefront-panel .storefront-promise", mobile_styles)
+
     def test_catalog_and_home_are_separate_linked_views(self):
         storefront_page = renderizar_pagina({})
         home_page = renderizar_pagina({"view": "home"})

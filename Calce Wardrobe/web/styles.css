@@ -3963,6 +3963,8 @@ footer { border-top: 1px solid var(--line); color: var(--muted); padding: 20px 0
     stroke-linejoin: round;
     stroke-width: 1.8;
   }
+  #storefront-panel .storefront-section,
+  #storefront-panel .storefront-story { display: none; }
   .catalog-selection-bar {
     bottom: calc(72px + env(safe-area-inset-bottom));
   }
