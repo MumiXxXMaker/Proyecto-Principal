@@ -99,9 +99,10 @@ production**. El workflow usa ese Environment; si un secret existe tanto allí
 como a nivel de repositorio, se usará el del Environment. Si prefieres usar
 solo secrets del repositorio, no necesitas crear el Environment.
 
-Después de publicar los archivos de esta implementación en
-`deploy/calce-matices-publica`, ejecuta manualmente **Build Android APK** en
-**Actions**, seleccionando esa rama. El workflow firma el APK, genera
+Al publicar cambios en `android/` dentro de
+`deploy/calce-matices-publica`, **Build Android APK** se ejecuta
+automáticamente. También puedes iniciarlo manualmente desde **Actions**,
+seleccionando esa rama. El workflow firma el APK, genera
 `/.well-known/assetlinks.json` con la huella de esa firma y agrega ambos
 archivos a la rama; Render los servirá tras el siguiente despliegue. El workflow
 requiere los cuatro secrets y solo se ejecuta desde esa rama. Android puede
