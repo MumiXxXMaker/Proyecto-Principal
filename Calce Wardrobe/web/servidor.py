@@ -107,6 +107,9 @@ SUPABASE_URL = os.environ.get(
     "SUPABASE_URL", "https://twhszjxhmimqlzthlbgy.supabase.co"
 ).rstrip("/")
 SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+SUPABASE_CAPTCHA_SITE_KEY = os.environ.get(
+    "SUPABASE_CAPTCHA_SITE_KEY", ""
+).strip()
 SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 CLAMAV_HOST = os.environ.get("CLAMAV_HOST", "").strip()
 try:
@@ -4342,6 +4345,7 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
     return template.format(
         supabase_url=escape(SUPABASE_URL, quote=True),
         supabase_publishable_key=escape(SUPABASE_PUBLISHABLE_KEY, quote=True),
+        supabase_captcha_site_key=escape(SUPABASE_CAPTCHA_SITE_KEY, quote=True),
         measurement_fields=_measurement_fields(
             {} if active_view == "home" else query
         ),
@@ -5627,11 +5631,14 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; "
-            "script-src 'self' https://cdn.jsdelivr.net; "
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "script-src 'self' https://cdn.jsdelivr.net "
+            "https://hcaptcha.com https://*.hcaptcha.com; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com "
+            "https://hcaptcha.com https://*.hcaptcha.com; "
             "font-src 'self' https://fonts.gstatic.com data:; "
             "img-src 'self' data: blob: https:; "
             "connect-src 'self' https:; "
+            "frame-src 'self' https://hcaptcha.com https://*.hcaptcha.com; "
             "media-src 'self' blob:; "
             "object-src 'none'; base-uri 'self'; "
             "form-action 'self' https:; frame-ancestors 'none'",

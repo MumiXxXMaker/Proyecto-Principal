@@ -71,6 +71,7 @@ son:
 | --- | --- |
 | `SUPABASE_URL` | URL del proyecto Supabase. |
 | `SUPABASE_PUBLISHABLE_KEY` | Autenticación y acceso desde el navegador. |
+| `SUPABASE_CAPTCHA_SITE_KEY` | Clave pública de hCaptcha para proteger autenticación; opcional localmente. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Secreto exclusivo del servidor para operaciones privadas de imágenes. |
 | `RAPIDAPI_KEY` | Proveedor base del Probador virtual. |
 | `DATATOBIZ_RAPIDAPI_KEY` | Proveedor opcional para una prenda superior. |
@@ -114,6 +115,7 @@ El procesamiento de prueba virtual envía imágenes al proveedor seleccionado,
 como RapidAPI. Revisa y configura las credenciales del servidor antes de usarlo;
 no uses esta función si no aceptas ese envío. Las fotos y los perfiles guardados
 en Supabase están sujetos a la autenticación y las políticas RLS del proyecto.
+Si hCaptcha está activado, la verificación también se comunica con hCaptcha.
 
 ### Seguridad en producción
 
@@ -129,8 +131,16 @@ Supabase local: exige contraseñas de 12 caracteres con letras mayúsculas,
 minúsculas y números, confirmación de correo y reautenticación para cambiar
 contraseñas. El Supabase alojado se configura por separado en su panel:
 replica estos controles y permite solo las URL HTTPS de redirección necesarias.
-La app aún no integra tokens CAPTCHA; no actives CAPTCHA en el panel hasta
-integrar un proveedor compatible en los flujos de autenticación.
+La app admite hCaptcha para iniciar sesión, crear cuentas, reenviar la
+confirmación y solicitar recuperación. Para activarlo, configura el dominio en
+hCaptcha (incluye `calcewardrobe-8os6.onrender.com`; para pruebas locales usa
+un hostname permitido por hCaptcha, por ejemplo mediante un túnel HTTPS), añade
+la **Sitekey pública** como `SUPABASE_CAPTCHA_SITE_KEY` en Render y configura
+el proveedor hCaptcha con la **Secret key** en
+**Supabase → Authentication → Bot and Abuse Protection**. La clave secreta
+solo va en Supabase; nunca la guardes en el repositorio ni en variables que se
+envíen al navegador. Si se activa en Supabase, configura ambas claves antes de
+probar los flujos.
 
 ## Tecnologías
 

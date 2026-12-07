@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f4f8fc">
   <meta name="supabase-url" content="{supabase_url}">
   <meta name="supabase-publishable-key" content="{supabase_publishable_key}">
+  <meta name="supabase-captcha-site-key" content="{supabase_captcha_site_key}">
   <title>Calce Wardrobe</title>
   <link rel="icon" type="image/png" href="/assets/calce-isotipo.png">
   <link rel="stylesheet" href="/styles.css?v=mis-prendas-symbol-legend-1">
@@ -327,6 +328,8 @@
               <button class="supabase-auth-tab" type="button"
                 data-auth-mode="sign-up" aria-pressed="false">Crear cuenta</button>
             </div>
+            <div class="supabase-captcha" data-supabase-captcha hidden
+              role="group" aria-label="Verificación anti-bots"></div>
             <div class="supabase-auth-actions" data-supabase-auth-actions>
               <button class="matices-button matices-button-primary" type="button"
                 data-supabase-sign-in>Iniciar sesión</button>

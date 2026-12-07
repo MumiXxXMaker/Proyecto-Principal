@@ -806,6 +806,11 @@ header {
   border-radius: 10px;
   background: #f5f3ed;
 }
+.supabase-captcha {
+  display: flex;
+  justify-content: center;
+  margin: 0 auto 12px;
+}
 .supabase-auth-tab {
   min-height: 38px;
   padding: 8px 12px;

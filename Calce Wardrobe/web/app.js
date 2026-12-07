@@ -2065,6 +2065,67 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
     const showAccountStatus = message => {
       accountStatus.textContent = message;
     };
+    const captchaSiteKey = document.querySelector(
+      'meta[name="supabase-captcha-site-key"]',
+    )?.content.trim() || "";
+    const captchaContainer = document.querySelector("[data-supabase-captcha]");
+    let captchaWidgetId = null;
+    let captchaScriptPromise = null;
+    const loadAuthCaptcha = () => {
+      if (!captchaSiteKey || !captchaContainer) return Promise.resolve();
+      if (captchaWidgetId !== null) return Promise.resolve();
+      if (captchaScriptPromise) return captchaScriptPromise;
+
+      captchaContainer.hidden = false;
+      captchaScriptPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://js.hcaptcha.com/1/api.js?render=explicit";
+        script.async = true;
+        script.defer = true;
+        script.onload = () => {
+          if (!window.hcaptcha) {
+            reject(new Error("hCaptcha no está disponible."));
+            return;
+          }
+          try {
+            captchaWidgetId = window.hcaptcha.render(captchaContainer, {
+              sitekey: captchaSiteKey,
+            });
+            resolve();
+          } catch (error) {
+            reject(error);
+          }
+        };
+        script.onerror = () => reject(new Error("No se pudo cargar hCaptcha."));
+        document.head.appendChild(script);
+      });
+      return captchaScriptPromise;
+    };
+    const getAuthCaptchaToken = async () => {
+      if (!captchaSiteKey) return undefined;
+      await loadAuthCaptcha();
+      const token = window.hcaptcha?.getResponse(captchaWidgetId);
+      if (!token) {
+        throw new Error("Completa la verificación hCaptcha para continuar.");
+      }
+      return token;
+    };
+    const resetAuthCaptcha = token => {
+      if (token && window.hcaptcha && captchaWidgetId !== null) {
+        window.hcaptcha.reset(captchaWidgetId);
+      }
+    };
+    if (
+      captchaSiteKey
+      && captchaContainer
+      && initialPageView === "account"
+      && !isPasswordRecoveryRedirect
+    ) {
+      loadAuthCaptcha().catch(error => {
+        showAccountStatus(`No se pudo cargar hCaptcha: ${error.message}`);
+        console.error("No se pudo cargar hCaptcha.", error);
+      });
+    }
     const setPasswordVisibility = (input, button, visible) => {
       input.type = visible ? "text" : "password";
       button.textContent = visible ? "Ocultar" : "Mostrar";
@@ -2434,6 +2495,9 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       const updatingPassword = passwordRecoveryMode;
       const requestingPasswordReset = passwordResetRequestMode;
       const recoveryFlowActive = updatingPassword || requestingPasswordReset;
+      if (captchaContainer) {
+        captchaContainer.hidden = !captchaSiteKey || updatingPassword;
+      }
       authModeButtons.forEach(button => {
         const isActive = button.dataset.authMode === mode;
         button.classList.toggle("is-active", isActive);
@@ -3000,11 +3064,16 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       if (!pendingConfirmationEmail || !supabaseClient) return;
       resendEmailConfirmationButton.disabled = true;
       showAccountStatus("Enviando otro enlace de confirmación…");
+      let captchaToken;
       try {
+        captchaToken = await getAuthCaptchaToken();
         const { error } = await supabaseClient.auth.resend({
           type: "signup",
           email: pendingConfirmationEmail,
-          options: { emailRedirectTo: buildEmailRedirectUrl() },
+          options: {
+            emailRedirectTo: buildEmailRedirectUrl(),
+            captchaToken,
+          },
         });
         if (error) throw error;
         showAccountStatus(
@@ -3014,6 +3083,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         showAccountStatus(`No se pudo reenviar el enlace: ${error.message}`);
         console.error("No se pudo reenviar el enlace de confirmación.", error);
       } finally {
+        resetAuthCaptcha(captchaToken);
         resendEmailConfirmationButton.disabled = false;
       }
     });
@@ -3034,10 +3104,13 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       const values = credentials();
       if (!values || !supabaseClient) return;
       signInButton.disabled = true;
+      let captchaToken;
       try {
+        captchaToken = await getAuthCaptchaToken();
         const { error } = await supabaseClient.auth.signInWithPassword({
           email: values.email,
           password: values.password,
+          options: { captchaToken },
         });
         if (error) {
           if (error.code === "email_not_confirmed") {
@@ -3054,6 +3127,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         showAccountStatus(`No se pudo iniciar sesión: ${error.message}`);
         console.error("No se pudo iniciar sesión en Supabase.", error);
       } finally {
+        resetAuthCaptcha(captchaToken);
         signInButton.disabled = false;
       }
     });
@@ -3061,7 +3135,9 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       const values = credentials();
       if (!values || !supabaseClient) return;
       signUpButton.disabled = true;
+      let captchaToken;
       try {
+        captchaToken = await getAuthCaptchaToken();
         const { data, error } = await supabaseClient.auth.signUp({
           email: values.email,
           password: values.password,
@@ -3071,6 +3147,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
               last_name: values.lastName,
             },
             emailRedirectTo: buildEmailRedirectUrl(),
+            captchaToken,
           },
         });
         if (error) {
@@ -3096,6 +3173,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         showAccountStatus(`No se pudo crear la cuenta: ${error.message}`);
         console.error("No se pudo crear la cuenta de Supabase.", error);
       } finally {
+        resetAuthCaptcha(captchaToken);
         signUpButton.disabled = false;
       }
     });
@@ -3123,7 +3201,9 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
 
       sendPasswordResetButton.disabled = true;
       showAccountStatus("Enviando instrucciones de recuperación…");
+      let captchaToken;
       try {
+        captchaToken = await getAuthCaptchaToken();
         const recoveryRedirectUrl = new URL("/", window.location.origin);
         recoveryRedirectUrl.searchParams.set("view", "account");
         recoveryRedirectUrl.searchParams.set("auth_mode", "sign-in");
@@ -3132,6 +3212,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         recoveryRedirectUrl.searchParams.set("return_to", authReturnUrl);
         const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
           redirectTo: recoveryRedirectUrl.toString(),
+          captchaToken,
         });
         if (error) throw error;
         showAccountStatus(
@@ -3152,6 +3233,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         }
         console.error("No se pudo solicitar la recuperación de contraseña.", error);
       } finally {
+        resetAuthCaptcha(captchaToken);
         sendPasswordResetButton.disabled = false;
       }
     });
@@ -3232,34 +3314,16 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         }
         passwordRecoveryMode = false;
         passwordResetRequestMode = false;
-        let signOutError;
-        try {
-          const result = await supabaseClient.auth.signOut({ scope: "local" });
-          signOutError = result.error;
-        } catch (error) {
-          signOutError = error;
-        }
-        if (signOutError) {
-          passwordRecoveryMode = true;
-          setAuthControls(signedInUser);
-          const errorMessage = signOutError.message || String(signOutError);
-          showAccountStatus(
-            `Contraseña actualizada, pero no se pudo cerrar la sesión: ${errorMessage}`,
-          );
-          console.error("No se pudo cerrar la sesión después de cambiar la contraseña.", signOutError);
-          return;
-        }
         emailInput.value = recoveryEmail;
         passwordInput.value = "";
         confirmPasswordInput.value = "";
         recoveryPasswordInput.value = "";
         recoveryConfirmPasswordInput.value = "";
         recoveryEmailInput.value = "";
-        await handleAuthSession(null);
         setAuthMode("sign-in");
-        showAccountStatus(
-          "Contraseña actualizada. Inicia sesión con tu nueva contraseña.",
-        );
+        setAuthControls(data.user);
+        showAccountStatus("Contraseña actualizada. Sesión iniciada automáticamente.");
+        window.location.assign(authReturnUrl);
       } catch (error) {
         if (error?.code === "same_password") {
           showAccountStatus(

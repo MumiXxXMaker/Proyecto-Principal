@@ -1797,6 +1797,15 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('searchParams.set("auth_action", "update-password")', app_script)
         self.assertIn('event === "PASSWORD_RECOVERY"', app_script)
         self.assertIn("auth.updateUser({ password })", app_script)
+        self.assertIn("getAuthCaptchaToken()", app_script)
+        self.assertIn("resetAuthCaptcha(captchaToken)", app_script)
+        self.assertIn("options: { captchaToken }", app_script)
+        self.assertIn("captchaToken,", app_script)
+        self.assertIn("https://js.hcaptcha.com/1/api.js?render=explicit", app_script)
+        self.assertIn(
+            "captchaContainer.hidden = !captchaSiteKey || updatingPassword",
+            app_script,
+        )
         self.assertIn('error?.code === "same_password"', app_script)
         self.assertIn(
             "La nueva contraseña debe ser diferente de la contraseña anterior.",
@@ -1805,9 +1814,11 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn("recoveryEmail.toLowerCase()", app_script)
         self.assertIn('scope: "local"', app_script)
         self.assertIn(
-            "Contraseña actualizada. Inicia sesión con tu nueva contraseña.",
+            "Contraseña actualizada. Sesión iniciada automáticamente.",
             app_script,
         )
+        self.assertIn("setAuthControls(data.user)", app_script)
+        self.assertIn("window.location.assign(authReturnUrl)", app_script)
         self.assertIn(
             "if (!passwordRecoveryMode || !signedInUser?.id || !supabaseClient)",
             app_script,

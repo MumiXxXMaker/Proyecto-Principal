@@ -308,6 +308,20 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('type: "signup"', app_script)
         self.assertIn("supabaseClient.auth.resend({", app_script)
 
+    def test_hcaptcha_site_key_is_escaped_and_csp_allows_widget(self):
+        with patch("web.servidor.SUPABASE_CAPTCHA_SITE_KEY", 'site-key" onload="bad'):
+            page = renderizar_pagina({"view": "account"})
+        response = _FakeContentRequestHandler("")
+        response._send_content("", "text/html; charset=utf-8")
+        self.assertIn(
+            'name="supabase-captcha-site-key" content="site-key&quot; onload=&quot;bad"',
+            page,
+        )
+        self.assertIn('data-supabase-captcha hidden', page)
+        csp = response.response_headers["Content-Security-Policy"]
+        self.assertIn("https://*.hcaptcha.com", csp)
+        self.assertIn("frame-src", csp)
+
     def test_signup_returns_to_sign_in_after_sending_confirmation_link(self):
         project = Path(__file__).resolve().parents[1]
         app_script = (project / "web" / "app.js").read_text(encoding="utf-8")
