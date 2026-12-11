@@ -1422,35 +1422,13 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn("updateProfileAccountIdentity(", app_script)
         self.assertIn('document.querySelectorAll("[data-supabase-sign-out]")', app_script)
 
-    def test_android_profile_avatar_navigates_to_account_without_dropdown(self):
-        app_page = renderizar_pagina(
-            {"view": "storefront", "source": "android-app"}
-        )
+    def test_web_profile_navigation_is_independent_of_android_app(self):
+        storefront_page = renderizar_pagina({"view": "storefront"})
         app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
-        avatar_handler = app_script.split(
-            'profileMenuSummary?.addEventListener("click", event => {',
-            1,
-        )[1].split("});", 1)[0]
 
-        self.assertIn(
-            'href="/?view=storefront&amp;source=android-app"',
-            app_page,
-        )
-        self.assertIn('const isAndroidAppLaunch = initialPageQuery.get("source") === "android-app";', app_script)
-        self.assertIn(
-            'window.sessionStorage.setItem("calce-android-app", "true");',
-            app_script,
-        )
-        self.assertIn("event.preventDefault();", avatar_handler)
-        self.assertIn('accountUrl.searchParams.set("view", "profile");', avatar_handler)
-        self.assertIn('accountUrl.searchParams.set("source", "android-app");', avatar_handler)
-        self.assertIn('accountUrl.hash = "profile-account-data";', avatar_handler)
-        self.assertIn("window.location.assign(accountUrl.href);", avatar_handler)
-        self.assertIn(
-            ".profile-menu--account-link .profile-menu-content { display: none; }",
-            styles,
-        )
+        self.assertIn('href="/?view=profile#profile-account-data"', storefront_page)
+        self.assertNotIn("isAndroidApp", app_script)
+        self.assertNotIn("calce-android-app", app_script)
 
     def test_mobile_account_sections_open_separately_and_return_to_menu(self):
         page = renderizar_pagina({"view": "profile"})

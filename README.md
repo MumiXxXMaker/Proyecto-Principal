@@ -63,11 +63,18 @@ en este equipo o publica la aplicación con HTTPS.
 
 ## Aplicación Android
 
-La web incluye un manifiesto PWA y un modo de conexión limitada con una página
-offline estática. El APK se genera como **Trusted Web Activity (TWA)** para
-`com.calcewardrobe.app` y abre
-`https://calcewardrobe1.onrender.com/`. El botón de descarga solo aparece
-cuando el APK firmado ya está publicado en la rama de despliegue de Render.
+La app `com.calcewardrobe.app` tiene interfaz Android nativa: no es una PWA ni
+un WebView que cargue el sitio. El catálogo y la tabla de tallas se incluyen
+como datos dentro del APK; iniciar sesión y generar pruebas virtuales usan los
+servicios HTTPS existentes, por lo que esas funciones requieren conexión. Los
+cambios de HTML/CSS/JavaScript del sitio no modifican las pantallas del APK.
+Esta primera versión nativa incluye catálogo, medidas/tallas orientativas,
+análisis local de color, cuenta básica y prueba virtual de una prenda. Los
+perfiles y fotos guardados/sincronizados, Mi guardarropa, conjuntos, favoritos,
+comparación y administración de perfil/checkout todavía se mantienen en el
+sitio y no están migrados a Android.
+La autenticación nativa aún no integra el desafío hCaptcha; si Supabase lo exige
+para una operación, ese flujo necesitará completar esa migración antes de usarlo.
 La app requiere Android 7.0 (API 24) o posterior. El proyecto fija Gradle 8.13
 mediante el wrapper `android/gradlew`; para compilaciones locales usa JDK 17 y
 Android SDK Platform 36. `android/local.properties` es una configuración local
@@ -77,6 +84,15 @@ release permite verificar que una actualización procede de quien controla la
 keystore privada: Android no acepta una actualización con otra firma. Esto no
 cifra el APK ni impide crear copias modificadas con otra firma; protege la
 identidad de las versiones oficiales.
+
+Para compilar e instalar una versión de depuración localmente:
+
+```bash
+cd android
+./gradlew :app:assembleDebug
+```
+
+El APK queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 Para generar la primera versión, crea una keystore de lanzamiento **fuera del
 repositorio** y respáldala en un lugar seguro. Nunca la compartas por chat ni
@@ -105,21 +121,14 @@ como a nivel de repositorio, se usará el del Environment. Si prefieres usar
 solo secrets del repositorio, no necesitas crear el Environment.
 
 Al publicar cambios en `android/` dentro de
-`deploy/calce-matices-publica`, **Build Android APK** se ejecuta
-automáticamente. También puedes iniciarlo manualmente desde **Actions**,
-seleccionando esa rama. El workflow firma el APK, genera
-`/.well-known/assetlinks.json` con la huella de esa firma y agrega ambos
-archivos a la rama; Render los servirá tras el siguiente despliegue. El workflow
-requiere los cuatro secrets y solo se ejecuta desde esa rama. Android puede
-pedir permiso para instalar aplicaciones descargadas desde el navegador; el
-usuario debe aprobarlo explícitamente en el dispositivo.
-
-La compilación requiere los secrets de firma y permisos de escritura del token
-de Actions. No se incluye una keystore ni un APK prefirmado en el repositorio,
-por lo que el enlace no estará disponible hasta que el workflow finalice
-correctamente y Render publique sus artefactos. Una vez desplegado, la descarga
-estará en
-<https://calcewardrobe1.onrender.com/downloads/CalceWardrobe.apk>.
+`deploy/calce-matices-publica`, **Build and release Android APK** compila y
+firma la app y publica el APK como un activo de GitHub Releases. Los cambios
+solo del sitio no ejecutan este workflow ni reemplazan el APK. También puedes
+iniciarlo manualmente desde **Actions**, seleccionando esa rama. El workflow
+requiere los cuatro secrets de firma y permisos de escritura del token de
+Actions; no copia el binario ni credenciales al directorio del sitio web. La
+web enlaza al activo publicado más reciente:
+<https://github.com/MumiXxXMaker/Proyecto-Principal/releases/latest/download/CalceWardrobe.apk>.
 
 ### Variables de entorno
 

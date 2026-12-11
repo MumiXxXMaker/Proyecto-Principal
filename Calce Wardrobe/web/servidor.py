@@ -45,8 +45,10 @@ from prendas import (
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIRECTORY = Path(__file__).resolve().parent
-ANDROID_APK_PATH = WEB_DIRECTORY / "downloads" / "CalceWardrobe.apk"
-ASSET_LINKS_PATH = WEB_DIRECTORY / ".well-known" / "assetlinks.json"
+ANDROID_RELEASE_APK_URL = (
+    "https://github.com/MumiXxXMaker/Proyecto-Principal/releases/latest/"
+    "download/CalceWardrobe.apk"
+)
 
 
 @lru_cache(maxsize=16)
@@ -4245,9 +4247,6 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
     favorites_tab_query = dict(query)
     favorites_tab_query["view"] = "favorites"
     favorites_tab_url = "/?" + urlencode(favorites_tab_query)
-    hide_android_app_download = (
-        query.get("source") == "android-app" or not ANDROID_APK_PATH.is_file()
-    )
     returnable_views = {
         "storefront", "home", "catalog", "cart", "checkout", "try-on",
         "profile", "info", "favorites",
@@ -4449,9 +4448,6 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
         favorites_panel_hidden=(
             ' hidden' if active_view != "favorites" else ""
         ),
-        android_app_download_hidden=(
-            'hidden' if hide_android_app_download else ""
-        ),
     )
 
 
@@ -4460,6 +4456,13 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/healthz":
             self._send_content("ok", "text/plain; charset=utf-8")
+            return
+        if parsed.path == "/api/mobile/v1/config":
+            self._send_json({
+                "api_version": 1,
+                "supabase_url": SUPABASE_URL,
+                "supabase_publishable_key": SUPABASE_PUBLISHABLE_KEY,
+            })
             return
         if parsed.path == "/api/vton-products":
             query = parse_qs(parsed.query, keep_blank_values=True)
@@ -4534,19 +4537,11 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
                 cache_control="no-cache",
             )
             return
-        if parsed.path == "/.well-known/assetlinks.json":
-            self._send_static_file(
-                ASSET_LINKS_PATH,
-                "application/json; charset=utf-8",
-                cache_control="public, max-age=300",
-            )
-            return
         if parsed.path == "/downloads/CalceWardrobe.apk":
-            self._send_static_file(
-                ANDROID_APK_PATH,
-                "application/vnd.android.package-archive",
-                cache_control="no-cache",
-            )
+            self.send_response(302)
+            self.send_header("Location", ANDROID_RELEASE_APK_URL)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
             return
         if parsed.path.startswith("/assets/"):
             asset = (WEB_DIRECTORY / parsed.path.lstrip("/")).resolve()

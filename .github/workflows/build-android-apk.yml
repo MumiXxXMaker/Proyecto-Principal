@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build and release Android APK
 
 on:
   workflow_dispatch:
@@ -36,7 +36,7 @@ jobs:
       - name: Install Android SDK platform
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Prepare release signing and Digital Asset Links
+      - name: Prepare release signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -55,33 +55,6 @@ jobs:
           keytool -list -keystore "$signing_dir/release.jks" \
             -alias "$ANDROID_KEY_ALIAS" \
             -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null
-          fingerprint="$(
-            keytool -list -v -keystore "$signing_dir/release.jks" \
-              -alias "$ANDROID_KEY_ALIAS" \
-              -storepass "$ANDROID_KEYSTORE_PASSWORD" 2>/dev/null |
-              awk -F': ' '/SHA256:/ { gsub(":", "", $2); print $2; exit }'
-          )"
-          if ! [[ "$fingerprint" =~ ^[[:xdigit:]]{64}$ ]]; then
-            echo "No se pudo obtener la huella SHA-256 del certificado de firma." >&2
-            exit 1
-          fi
-          fingerprint="$(printf '%s' "$fingerprint" | sed 's/../&:/g; s/:$//')"
-
-          mkdir -p "Calce Wardrobe/web/.well-known"
-          cat > "Calce Wardrobe/web/.well-known/assetlinks.json" <<EOF
-          [
-            {
-              "relation": ["delegate_permission/common.handle_all_urls"],
-              "target": {
-                "namespace": "android_app",
-                "package_name": "com.calcewardrobe.app",
-                "sha256_cert_fingerprints": ["$fingerprint"]
-              }
-            }
-          ]
-          EOF
-          python3 -m json.tool \
-            "Calce Wardrobe/web/.well-known/assetlinks.json" >/dev/null
           echo "ANDROID_KEYSTORE_PATH=$signing_dir/release.jks" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_NAME=1.0.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
@@ -90,25 +63,57 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./android/gradlew --no-daemon -p android :app:assembleRelease
-      - name: Copy and publish APK
+        run: ./android/gradlew --no-daemon -p android :app:clean :app:assembleRelease
+      - name: Publish APK as a GitHub Release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          mkdir -p "Calce Wardrobe/web/downloads"
-          cp android/app/build/outputs/apk/release/app-release.apk \
-            "Calce Wardrobe/web/downloads/CalceWardrobe.apk"
+          tag="android-v1.0.${GITHUB_RUN_NUMBER}-attempt-${GITHUB_RUN_ATTEMPT}"
+          release_payload="$(
+            python3 -c 'import json, os; print(json.dumps({
+              "tag_name": "android-v1.0." + os.environ["GITHUB_RUN_NUMBER"]
+                + "-attempt-" + os.environ["GITHUB_RUN_ATTEMPT"],
+              "target_commitish": os.environ["GITHUB_SHA"],
+              "name": "Calce Wardrobe Android 1.0." + os.environ["GITHUB_RUN_NUMBER"],
+              "body": "APK nativo de Calce Wardrobe. La interfaz Android y los datos del catálogo se incluyen en el paquete; los servicios de cuenta y probador virtual requieren conexión.",
+              "draft": False,
+              "prerelease": False,
+              "make_latest": True
+            }))'
+          )"
+          release_response="$(
+            curl --fail-with-body --silent --show-error \
+              -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Content-Type: application/json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases" \
+              --data "$release_payload"
+          )"
+          upload_url="$(
+            printf '%s' "$release_response" |
+              python3 -c 'import json, sys; print(json.load(sys.stdin)["upload_url"].split("{", 1)[0])'
+          )"
+          apk_path="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk_path"
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            --data-binary "@$apk_path" \
+            "${upload_url}?name=CalceWardrobe.apk"
+          echo "Published release $tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK download: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/CalceWardrobe.apk" \
+            >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: CalceWardrobe-Android-${{ github.run_number }}
-          path: Calce Wardrobe/web/downloads/CalceWardrobe.apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-      - name: Commit APK and Digital Asset Links to deploy branch
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add \
-            "Calce Wardrobe/web/downloads/CalceWardrobe.apk" \
-            "Calce Wardrobe/web/.well-known/assetlinks.json"
-          git commit -m "Build Android APK ${GITHUB_RUN_NUMBER}"
-          git push origin "HEAD:refs/heads/deploy/calce-matices-publica"

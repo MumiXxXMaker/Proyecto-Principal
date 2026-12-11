@@ -146,55 +146,62 @@ class DeploymentTests(unittest.TestCase):
                     "gzip",
                 )
 
-    def test_android_download_is_hidden_until_signed_apk_exists(self):
-        with tempfile.TemporaryDirectory() as directory:
-            apk = Path(directory) / "CalceWardrobe.apk"
-            with patch("web.servidor.ANDROID_APK_PATH", apk):
-                page = renderizar_pagina({})
-                self.assertIn(
-                    '<aside class="android-app-download" hidden',
-                    page,
-                )
-                self.assertRegex(
-                    page,
-                    r'<a class="android-app-download-nav"[^>]*hidden[^>]*>',
-                )
-                self.assertEqual(
-                    page.count(
-                        'href="/downloads/CalceWardrobe.apk" download="CalceWardrobe.apk"'
-                    ),
-                    2,
-                )
-                apk.write_bytes(b"signed-apk-fixture")
-                page = renderizar_pagina({})
+    def test_android_download_links_to_standalone_github_release(self):
+        page = renderizar_pagina({})
+        release_url = (
+            "https://github.com/MumiXxXMaker/Proyecto-Principal/releases/latest/"
+            "download/CalceWardrobe.apk"
+        )
 
-            self.assertIn(
-                'href="/downloads/CalceWardrobe.apk" download="CalceWardrobe.apk"',
-                page,
-            )
-            self.assertNotRegex(
-                page,
-                r'<a class="android-app-download-nav"[^>]*hidden[^>]*>',
-            )
-            self.assertNotIn(
-                '<aside class="android-app-download" hidden',
-                page,
-            )
-            app_page = renderizar_pagina(
-                {"view": "storefront", "source": "android-app"}
-            )
-            self.assertRegex(
-                app_page,
-                r'<a class="android-app-download-nav"[^>]*hidden[^>]*>',
-            )
-            self.assertIn(
-                '<aside class="android-app-download" hidden',
-                app_page,
-            )
-            self.assertIn(
-                'href="/?view=storefront&amp;source=android-app"',
-                app_page,
-            )
+        self.assertEqual(page.count(release_url), 2)
+        self.assertNotIn("/downloads/CalceWardrobe.apk", page)
+
+    def test_android_app_is_native_and_bundles_its_catalog_data(self):
+        repository = Path(__file__).resolve().parents[2]
+        android_source = repository / "android" / "app" / "src" / "main"
+        manifest = (android_source / "AndroidManifest.xml").read_text(
+            encoding="utf-8"
+        )
+        main_activity = (
+            android_source / "java" / "com" / "calcewardrobe" / "app"
+            / "MainActivity.java"
+        ).read_text(encoding="utf-8")
+        native_api = (
+            android_source / "java" / "com" / "calcewardrobe" / "app"
+            / "NativeApi.java"
+        ).read_text(encoding="utf-8")
+        assets = android_source / "assets"
+        womenswear = json.loads(
+            gzip.decompress(
+                (assets / "catalog_womenswear.json.gz").read_bytes()
+            ).decode("utf-8")
+        )
+        size_ranges = json.loads(
+            (assets / "standard_sizes.json").read_text(encoding="utf-8")
+        )
+
+        self.assertNotIn("WebView", main_activity)
+        self.assertNotIn("android.webkit", main_activity)
+        self.assertNotIn("android:autoVerify", manifest)
+        self.assertNotIn("calcewardrobe1.onrender.com/?", main_activity)
+        self.assertIn("/api/mobile/v1/config", native_api)
+        self.assertGreater(len(womenswear["products"]), 10000)
+        self.assertGreater(len(size_ranges), 0)
+
+    def test_android_release_workflow_does_not_publish_apk_with_website(self):
+        repository = Path(__file__).resolve().parents[2]
+        workflow = (
+            repository / ".github" / "workflows" / "build-android-apk.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("releases", workflow)
+        self.assertIn("paths:", workflow)
+        self.assertIn("- android/**", workflow)
+        self.assertNotIn("Calce Wardrobe/web/downloads", workflow)
+        self.assertFalse(
+            (repository / "Calce Wardrobe" / "web" / "downloads"
+             / "CalceWardrobe.apk").exists()
+        )
 
     def test_android_assets_and_download_routes_use_expected_content_types(self):
         for path, content_type in (
@@ -217,33 +224,16 @@ class DeploymentTests(unittest.TestCase):
                         "no-cache",
                     )
 
-        with tempfile.TemporaryDirectory() as directory:
-            asset_links = Path(directory) / "assetlinks.json"
-            asset_links.write_text("[]", encoding="utf-8")
-            response = _FakeContentRequestHandler("")
-            response.path = "/.well-known/assetlinks.json"
-            with patch("web.servidor.ASSET_LINKS_PATH", asset_links):
-                MedidasRequestHandler.do_GET(response)
-            self.assertEqual(response.response_status, 200)
-            self.assertEqual(
-                response.response_headers["Content-Type"],
-                "application/json; charset=utf-8",
-            )
-            self.assertEqual(response.wfile.getvalue(), b"[]")
-
-        with tempfile.TemporaryDirectory() as directory:
-            apk = Path(directory) / "CalceWardrobe.apk"
-            apk.write_bytes(b"signed-apk-fixture")
-            response = _FakeContentRequestHandler("")
-            response.path = "/downloads/CalceWardrobe.apk"
-            with patch("web.servidor.ANDROID_APK_PATH", apk):
-                MedidasRequestHandler.do_GET(response)
-            self.assertEqual(response.response_status, 200)
-            self.assertEqual(
-                response.response_headers["Content-Type"],
-                "application/vnd.android.package-archive",
-            )
-            self.assertEqual(response.wfile.getvalue(), b"signed-apk-fixture")
+        response = _FakeContentRequestHandler("")
+        response.path = "/downloads/CalceWardrobe.apk"
+        MedidasRequestHandler.do_GET(response)
+        self.assertEqual(response.response_status, 302)
+        self.assertEqual(
+            response.response_headers["Location"],
+            "https://github.com/MumiXxXMaker/Proyecto-Principal/releases/latest/"
+            "download/CalceWardrobe.apk",
+        )
+        self.assertNotIn("Content-Type", response.response_headers)
 
     def test_service_worker_only_caches_the_static_offline_fallback(self):
         project = Path(__file__).resolve().parents[1]
@@ -557,6 +547,24 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertEqual(response.read(), b"ok")
 
+    def test_native_app_config_exposes_only_public_supabase_settings(self):
+        server = self.start_server()
+
+        with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
+                patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "publishable-key"), \
+                patch("web.servidor.SUPABASE_SERVICE_ROLE_KEY", "server-secret"):
+            with urlopen(
+                f"http://127.0.0.1:{server.server_port}/api/mobile/v1/config"
+            ) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+
+        self.assertEqual(payload, {
+            "api_version": 1,
+            "supabase_url": "https://supabase.example",
+            "supabase_publishable_key": "publishable-key",
+        })
+        self.assertNotIn("server-secret", json.dumps(payload))
+
     def test_saved_outfits_filter_by_folder_without_occasion_or_weather_fields(self):
         page = renderizar_pagina({"view": "try-on"})
         folder_filter = page.split(
@@ -623,7 +631,7 @@ class DeploymentTests(unittest.TestCase):
             styles,
         )
 
-    def test_saved_calce_guidance_is_removed_only_in_android_app(self):
+    def test_web_app_is_not_embedded_in_the_native_android_app(self):
         page = renderizar_pagina({"view": "try-on"})
         app_script = (
             Path(__file__).resolve().parents[1] / "web" / "app.js"
@@ -634,43 +642,8 @@ class DeploymentTests(unittest.TestCase):
             "Selecciona un perfil para usar su foto, medidas y paleta en el Probador.",
             page,
         )
-        self.assertIn(
-            "if (isAndroidApp) tryOnSavedCalcePhotosDescription?.remove();",
-            app_script,
-        )
-        self.assertIn(
-            'isAndroidApp\n              ? ""\n              : "Selecciona un nombre para cargar la foto, las medidas y la paleta."',
-            app_script,
-        )
-
-    def test_android_app_disables_try_on_saved_calce_tooltip(self):
-        app_script = (
-            Path(__file__).resolve().parents[1] / "web" / "app.js"
-        ).read_text(encoding="utf-8")
-
-        self.assertIn(
-            "if (isAndroidApp && select === tryOnSavedCalcePhotosSelect)",
-            app_script,
-        )
-        self.assertIn(
-            "if (tryOnSavedCalcePhotoTooltip && !isAndroidApp)",
-            app_script,
-        )
-
-    def test_android_app_hides_my_closet_heading(self):
-        page = renderizar_pagina({"view": "try-on"})
-        app_script = (
-            Path(__file__).resolve().parents[1] / "web" / "app.js"
-        ).read_text(encoding="utf-8")
-
-        self.assertIn('data-vton-closet-heading', page)
-        self.assertIn("Tu guardarropa", page)
-        self.assertIn("<h2>Mis Prendas</h2>", page)
-        self.assertIn("Toma o elige una foto personal", page)
-        self.assertIn(
-            "if (isAndroidApp) tryOnClosetHeading?.remove();",
-            app_script,
-        )
+        self.assertNotIn("isAndroidApp", app_script)
+        self.assertNotIn("calce-android-app", app_script)
 
     def test_saved_garment_plus_replaces_selection_in_same_category(self):
         app_script = (
@@ -1403,11 +1376,11 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('data-vton-closet-person-gallery', panel)
         self.assertIn('data-vton-closet-person-actions', panel)
         self.assertIn(
-            "const hideClosetPhotoPanel = isAndroidApp && Boolean(closetPhotoForTryOn);",
+            "tryOnClosetPersonDropZone.hidden = false;",
             app_script,
         )
         self.assertIn(
-            "tryOnClosetPersonDropZone.hidden = hideClosetPhotoPanel;",
+            "tryOnClosetPersonChangeButton.hidden = true;",
             app_script,
         )
         self.assertIn(

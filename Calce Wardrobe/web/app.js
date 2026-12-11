@@ -13,19 +13,6 @@ window.calceAuthStateReady = new Promise(resolve => {
 });
 const initialPageQuery = new URLSearchParams(window.location.search);
 const initialPageView = initialPageQuery.get("view");
-const isAndroidAppLaunch = initialPageQuery.get("source") === "android-app";
-const isAndroidApp = (() => {
-  try {
-    if (isAndroidAppLaunch) {
-      window.sessionStorage.setItem("calce-android-app", "true");
-    }
-    return isAndroidAppLaunch
-      || window.sessionStorage.getItem("calce-android-app") === "true";
-  } catch (error) {
-    console.error("No se pudo conservar el modo de la app Android.", error);
-    return isAndroidAppLaunch;
-  }
-})();
 const openSignInPage = () => {
   const signInLink = document.querySelector('[data-open-account="sign-in"]');
   if (signInLink) {
@@ -1387,19 +1374,6 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       document.querySelectorAll("[data-supabase-sign-out]"),
     );
     const profileMenu = document.querySelector("[data-profile-menu]");
-    const profileMenuSummary = profileMenu?.querySelector("summary");
-    if (isAndroidApp) {
-      profileMenu?.classList.add("profile-menu--account-link");
-      profileMenuSummary?.setAttribute("aria-label", "Abrir Cuenta");
-      profileMenuSummary?.addEventListener("click", event => {
-        event.preventDefault();
-        const accountUrl = new URL("/", window.location.origin);
-        accountUrl.searchParams.set("view", "profile");
-        accountUrl.searchParams.set("source", "android-app");
-        accountUrl.hash = "profile-account-data";
-        window.location.assign(accountUrl.href);
-      });
-    }
     const profileGreeting = document.querySelector("[data-profile-greeting]");
     const profileEmail = document.querySelector("[data-profile-email]");
     const profileEditLink = document.querySelector("[data-profile-edit]");
@@ -4510,14 +4484,6 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const tryOnLink = document.getElementById("try-on-link");
   const tryOnPagePanel = document.getElementById("try-on-panel");
   const tryOnPanel = document.querySelector("[data-virtual-try-on]");
-  const tryOnClosetHeading = tryOnPanel?.querySelector(
-    "[data-vton-closet-heading]",
-  );
-  if (isAndroidApp) tryOnClosetHeading?.remove();
-  const tryOnSavedCalcePhotosDescription = tryOnPanel?.querySelector(
-    "[data-vton-saved-calce-description]",
-  );
-  if (isAndroidApp) tryOnSavedCalcePhotosDescription?.remove();
   const tryOnSavedCalcePhotosSelect = tryOnPanel?.querySelector(
     "[data-vton-saved-calce-photos-select]",
   );
@@ -6176,14 +6142,13 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       && (closetPersonPhotoOverrideActive || tryOnPhotoSelectionMade)
       ? closetPersonPhoto
       : null;
-    const hideClosetPhotoPanel = isAndroidApp && Boolean(closetPhotoForTryOn);
     if (tryOnClosetPersonDropZone) {
-      tryOnClosetPersonDropZone.hidden = hideClosetPhotoPanel;
+      tryOnClosetPersonDropZone.hidden = false;
     }
     if (tryOnClosetPersonChangeButton) {
-      tryOnClosetPersonChangeButton.hidden = !hideClosetPhotoPanel;
+      tryOnClosetPersonChangeButton.hidden = true;
     }
-    if (closetPhotoForTryOn && !hideClosetPhotoPanel) {
+    if (closetPhotoForTryOn) {
       tryOnClosetPersonObjectUrl = URL.createObjectURL(closetPhotoForTryOn);
       if (tryOnClosetPersonPreview) {
         tryOnClosetPersonPreview.src = tryOnClosetPersonObjectUrl;
@@ -8631,10 +8596,6 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     picker.selector.removeAttribute("data-tooltip-visible");
   };
   const showSavedCalcePhotoTooltip = (select, photoId, target) => {
-    if (isAndroidApp && select === tryOnSavedCalcePhotosSelect) {
-      hideSavedCalcePhotoTooltip(select);
-      return;
-    }
     const picker = savedCalcePhotoPickers.get(select);
     const photo = savedCalcePhotos.find(item => item.id === photoId);
     if (!picker || !photo) {
@@ -9115,11 +9076,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
             ? "Selecciona datos guardados"
             : "No tienes datos guardados",
           photos.length
-          ? (
-            isAndroidApp
-              ? ""
-              : "Selecciona un nombre para cargar la foto, las medidas y la paleta."
-          )
+          ? "Selecciona un nombre para cargar la foto, las medidas y la paleta."
           : "Puedes guardar datos nuevos desde Resumen.",
         );
         renderSavedCalceProfiles();
@@ -9319,7 +9276,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       tryOnSavedCalcePhotosSelect.disabled = true;
       syncSavedCalcePhotoPicker(tryOnSavedCalcePhotosSelect);
     }
-    if (tryOnSavedCalcePhotoTooltip && !isAndroidApp) {
+    if (tryOnSavedCalcePhotoTooltip) {
       tryOnSavedCalcePhotoTooltip.replaceChildren(
         ...renderSavedCalcePhotoTooltip(photo),
       );
