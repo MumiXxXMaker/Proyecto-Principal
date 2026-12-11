@@ -45,6 +45,10 @@ from prendas import (
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIRECTORY = Path(__file__).resolve().parent
+ANDROID_RELEASE_APK_URL = (
+    "https://github.com/MumiXxXMaker/Proyecto-Principal/releases/latest/"
+    "download/CalceWardrobe.apk"
+)
 
 
 @lru_cache(maxsize=16)
@@ -107,6 +111,9 @@ SUPABASE_URL = os.environ.get(
     "SUPABASE_URL", "https://twhszjxhmimqlzthlbgy.supabase.co"
 ).rstrip("/")
 SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+SUPABASE_CAPTCHA_SITE_KEY = os.environ.get(
+    "SUPABASE_CAPTCHA_SITE_KEY", ""
+).strip()
 SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 CLAMAV_HOST = os.environ.get("CLAMAV_HOST", "").strip()
 try:
@@ -115,7 +122,11 @@ except ValueError as error:
     raise RuntimeError("CLAMAV_PORT debe ser un puerto válido.") from error
 if not 1 <= CLAMAV_PORT <= 65535:
     raise RuntimeError("CLAMAV_PORT debe ser un puerto válido.")
-CLAMAV_REQUIRED_VALUE = os.environ.get("CLAMAV_REQUIRED", "false").strip().lower()
+CLAMAV_REQUIRED_DEFAULT = "true" if IS_RENDER else "false"
+CLAMAV_REQUIRED_VALUE = os.environ.get(
+    "CLAMAV_REQUIRED",
+    CLAMAV_REQUIRED_DEFAULT,
+).strip().lower()
 if CLAMAV_REQUIRED_VALUE not in {"true", "false"}:
     raise RuntimeError("CLAMAV_REQUIRED debe ser true o false.")
 CLAMAV_REQUIRED = CLAMAV_REQUIRED_VALUE == "true"
@@ -618,7 +629,9 @@ def _measurement_fields(query: Dict[str, str]) -> str:
         help_button = (
             f'<button class="measurement-help-trigger" type="button" '
             f'aria-label="Ayuda para {escape(label, quote=True)}" '
-            f'aria-describedby="measurement-help-{key}">?</button>'
+            f'aria-describedby="measurement-help-{key}">'
+            '<svg class="measurement-help-icon" aria-hidden="true" viewBox="0 0 12 12">'
+            '<path d="M6 5.3v3.2M6 3.5h.01"/></svg></button>'
             f'<span class="measurement-tooltip" id="measurement-help-{key}" role="tooltip">'
             f'{escape(help_text)}</span>'
             if help_text
@@ -726,7 +739,9 @@ def _personal_recommendations(
         '<div class="help-heading">'
         '<button class="measurement-help-trigger" type="button" '
         'aria-label="Ayuda sobre recomendaciones según tus medidas" '
-        'aria-describedby="recommendations-help">?</button>'
+        'aria-describedby="recommendations-help">'
+        '<svg class="measurement-help-icon" aria-hidden="true" viewBox="0 0 12 12">'
+        '<path d="M6 5.3v3.2M6 3.5h.01"/></svg></button>'
         '<span class="measurement-tooltip" id="recommendations-help" role="tooltip">'
         "La talla se estima con busto/pecho, cintura y cadera. El cálculo de "
         "calce de las prendas considera cintura y cadera, ya que las fichas "
@@ -1130,6 +1145,8 @@ def _garment_catalog(
         '<button type="button" data-catalog-clear-filters>Limpiar filtros</button>'
         '<button class="catalog-filter-close" type="button" '
         'data-catalog-close-filters aria-label="Cerrar filtros">×</button></header>'
+        '<div class="catalog-filter-display-options" '
+        'data-catalog-display-options hidden></div>'
         '<aside class="catalog-sidebar"><div class="catalog-filter-card"><div class="catalog-filters">'
         f'{measurement_prompt}'
         '<details class="catalog-filter-section"><summary>Tienda</summary>'
@@ -1221,7 +1238,7 @@ def _garment_catalog(
     )
 
 
-def _virtual_try_on_panel(recommendations: str = "") -> str:
+def _virtual_try_on_panel() -> str:
     saved_outfit_dialogs = (
         '<dialog class="try-on-cart-choice-dialog saved-outfit-name-dialog" '
         'data-vton-create-folder-dialog aria-labelledby="vton-create-folder-title">'
@@ -1285,7 +1302,9 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         'aria-labelledby="try-on-saved-calce-photos-title">'
         '<div class="calce-saved-photos-heading">'
         '<h2 id="try-on-saved-calce-photos-title">Datos Guardados</h2>'
-        '<p>Selecciona un perfil para usar su foto, medidas y paleta en el Probador.</p>'
+        '<p data-vton-saved-calce-description>'
+        'Selecciona un perfil para usar su foto, medidas y paleta en el Probador.'
+        '</p>'
         '</div>'
         '<p class="calce-saved-photos-status" data-vton-saved-calce-photos-status '
         'role="status" aria-live="polite">Inicia sesión para ver tus datos guardados.</p>'
@@ -1313,7 +1332,7 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<section id="try-on-store-panel" role="tabpanel" '
         'aria-labelledby="try-on-tab-store" data-try-on-tab-panel="store">'
         '<div class="try-on-layout">'
-        '<div class="try-on-person">'
+        '<div class="try-on-person" data-vton-person-panel>'
         '<h2>Tu Foto</h2>'
         '<button class="matices-preview-remove try-on-photo-remove" type="button" '
         'data-vton-photo-remove aria-label="Eliminar foto de Tu Foto" '
@@ -1354,8 +1373,25 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '</div>'
         '</section></div>'
         '<div class="try-on-controls">'
+        '<button class="matices-button" type="button" '
+        'data-vton-store-products-open aria-haspopup="dialog" '
+        'aria-controls="vton-store-products-dialog">'
+        'Seleccionar prendas (<span data-vton-store-products-count>0</span>)'
+        '</button>'
+        '<dialog class="try-on-cart-choice-dialog try-on-product-picker-dialog" '
+        'id="vton-store-products-dialog" data-vton-store-products-dialog '
+        'aria-labelledby="vton-product-picker-title">'
+        '<div class="try-on-product-picker-content">'
+        '<header class="try-on-cart-choice-header">'
+        '<div><span class="eyebrow">Tienda</span>'
+        '<h2 id="vton-product-picker-title">Seleccionar prendas</h2>'
+        '<p>Elige las prendas del catálogo que quieres probar.</p></div>'
+        '<button class="try-on-cart-choice-close" type="button" '
+        'data-vton-store-products-close aria-label="Cerrar">×</button>'
+        '</header>'
+        '<div class="try-on-product-picker-list">'
         '<span class="try-on-product-label" id="vton-product-list-label">'
-        'Prendas</span>'
+        'Prendas disponibles</span>'
         '<div class="try-on-product-list" data-vton-product-list '
         'aria-labelledby="vton-product-list-label">'
         '<section class="try-on-product-group" '
@@ -1383,6 +1419,11 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '</div>'
         '<p class="try-on-selection-hint">Puedes combinar una prenda '
         'superior y una inferior.</p>'
+        '</div>'
+        '<footer class="try-on-cart-choice-footer">'
+        '<button class="matices-button matices-button-primary" type="button" '
+        'data-vton-store-products-close>Listo</button>'
+        '</footer></div></dialog>'
         '<label class="try-on-provider-label" for="vton-provider">'
         'Proveedor de prueba'
         '<select id="vton-provider" data-vton-provider>'
@@ -1416,6 +1457,8 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<div class="try-on-actions">'
         '<button class="matices-button matices-button-primary" type="button" '
         'data-vton-generate disabled>Probar</button>'
+        '<button class="matices-button" type="button" '
+        'data-vton-change-photo hidden>Cambiar foto</button>'
         '<button class="matices-button" type="button" '
         'data-vton-save-outfit disabled>Guardar conjunto</button>'
         '<button class="matices-button" type="button" '
@@ -1513,23 +1556,11 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<span>Total en Probador</span><strong>CLP 0</strong></p>'
         '</div>'
         '<p class="try-on-status" data-vton-status role="status" aria-live="polite"></p>'
-        '<section class="try-on-recommendations" aria-labelledby="try-on-recommendations-title">'
-        '<h2 class="try-on-recommendations-title" id="try-on-recommendations-title">'
-        'Recomendaciones</h2>'
-        '<div class="cart-recommendations-carousel try-on-recommendations-carousel" '
-        'data-try-on-recommendations>'
-        '<button class="cart-recommendations-arrow" type="button" '
-        'data-try-on-recommendations-previous aria-label="Ver conjunto anterior">‹</button>'
-        '<div class="cart-recommendations-outfits" data-try-on-recommendations-outfits '
-        'aria-live="polite">' + recommendations + '</div>'
-        '<button class="cart-recommendations-arrow" type="button" '
-        'data-try-on-recommendations-next aria-label="Ver conjunto siguiente">›</button>'
-        '</div></section>'
         '</section>'
         '<section id="try-on-closet-panel" class="try-on-closet-panel" '
         'role="tabpanel" aria-labelledby="try-on-tab-closet" '
         'data-try-on-tab-panel="closet" hidden>'
-        '<header class="try-on-closet-heading">'
+        '<header class="try-on-closet-heading" data-vton-closet-heading>'
         '<span class="eyebrow">Tu guardarropa</span>'
         '<h2>Mis Prendas</h2>'
         '<p class="sub">Toma o elige una foto personal, arrástrala a Tu Foto '
@@ -1564,6 +1595,8 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<span>Elegir foto</span></label>'
         '</div>'
         '</section>'
+        '<button class="matices-button try-on-closet-person-change" '
+        'type="button" data-vton-closet-person-change hidden>Cambiar foto</button>'
         '<section class="try-on-custom-garment-drop-zone" '
         'data-vton-custom-garment-drop-zone '
         'aria-labelledby="closet-garment-title">'
@@ -1595,7 +1628,8 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '</div>'
         '<button class="matices-button" type="button" '
         'data-vton-custom-garment-remove hidden>Quitar prenda</button>'
-        '<button class="matices-button" type="button" '
+        '<button class="matices-upload-box try-on-photo-picker '
+        'try-on-custom-garment-save" type="button" '
         'data-vton-custom-garment-save disabled>Guardar en Mis Prendas</button>'
         '</section>'
         '</div>'
@@ -1615,7 +1649,7 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         'data-vton-custom-generate disabled>Probar mi prenda</button>'
         '<button class="matices-button" type="button" '
         'data-vton-closet-outfit-open aria-haspopup="dialog" '
-        'aria-controls="vton-closet-outfit-dialog">Crear conjunto</button>'
+        'aria-controls="vton-closet-outfit-dialog">Seleccionar prendas</button>'
         '<button class="matices-button" type="button" '
         'data-vton-open-saved-outfits="closet">Mis conjuntos '
         '(<span data-vton-saved-outfit-count="closet">0</span>)</button>'
@@ -1643,13 +1677,21 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '</select>'
         '</label>'
         '<p class="try-on-status" data-vton-custom-status role="status" '
-        'aria-live="polite">Usa + para seleccionar una prenda superior y una inferior; '
-        'luego pulsa Probar mi prenda. Asegúrate de haber elegido tu foto personal '
-        'en Tu Calce.</p>'
+        'aria-live="polite"></p>'
         '</div>'
         '<section class="try-on-closet-management" aria-label="Administrar prendas y conjuntos">'
         '<section class="try-on-closet-library" aria-labelledby="closet-library-title">'
         '<h2 id="closet-library-title">Mis prendas guardadas</h2>'
+        '<ul class="closet-garment-legend" aria-label="Significado de los símbolos">'
+        '<li><span class="closet-garment-legend-symbol" aria-hidden="true">↻</span>'
+        '<span>Probar la prenda</span></li>'
+        '<li><span class="closet-garment-legend-symbol" aria-hidden="true">+</span>'
+        '<span>Seleccionar para un conjunto</span></li>'
+        '<li><span class="closet-garment-legend-symbol" aria-hidden="true">✓</span>'
+        '<span>Prenda seleccionada; tocar para quitarla</span></li>'
+        '<li><span class="closet-garment-legend-symbol closet-garment-legend-remove" '
+        'aria-hidden="true">-</span><span>Retirar de Mis Prendas</span></li>'
+        '</ul>'
         '<div class="closet-garment-groups">'
         '<section class="closet-garment-group" aria-labelledby="closet-upper-title">'
         '<h3 id="closet-upper-title">Prenda Superior</h3>'
@@ -1670,9 +1712,9 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<form class="closet-outfit-form" data-vton-closet-outfit-form>'
         '<header class="try-on-cart-choice-header">'
         '<div><span class="eyebrow">Mis Prendas</span>'
-        '<h2 id="closet-outfit-builder-title">Crear conjunto</h2>'
-        '<p>Elige una prenda superior y una inferior para probarlas juntas, '
-        'o guarda tu selección como conjunto.</p></div>'
+        '<h2 id="closet-outfit-builder-title">Seleccionar prendas</h2>'
+        '<p>Elige prendas guardadas para probarlas. También puedes combinar '
+        'una prenda superior y una inferior o guardarlas como conjunto.</p></div>'
         '<button class="try-on-cart-choice-close" type="button" '
         'data-vton-closet-outfit-close aria-label="Cerrar">×</button>'
         '</header>'
@@ -1703,8 +1745,8 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         'data-vton-closet-outfit-options="dresses"></div></section>'
         '</div>'
         '</fieldset>'
-        '<p class="try-on-selection-hint">Para probar la combinación, '
-        'selecciona exactamente una prenda superior y una inferior.</p>'
+        '<p class="try-on-selection-hint">Para probar la selección, elige '
+        'una prenda o combina exactamente una prenda superior y una inferior.</p>'
         '<div class="saved-outfit-fields">'
         '<label class="saved-outfit-name-field" for="vton-closet-outfit-occasion">'
         'Ocasión'
@@ -1736,7 +1778,7 @@ def _virtual_try_on_panel(recommendations: str = "") -> str:
         '<button class="matices-button" type="button" '
         'data-vton-closet-outfit-cancel>Cancelar</button>'
         '<button class="matices-button" type="button" '
-        'data-vton-closet-outfit-try-on disabled>Probar conjunto</button>'
+        'data-vton-closet-outfit-try-on disabled>Probar selección</button>'
         '<button class="matices-button matices-button-primary" type="submit" '
         'data-vton-closet-outfit-save disabled>Guardar conjunto</button>'
         '</footer></form></dialog>'
@@ -4080,7 +4122,10 @@ def _fit_information_content() -> str:
       <section class="fit-info-panel" aria-labelledby="standard-size-table-title">
         <h2 id="standard-size-table-title">Tabla estándar de tallas</h2>
         <p>Rangos orientativos en centímetros. Las equivalencias pueden variar entre marcas.</p>
-        <div class="table-scroll"><table class="fit-info-table standard-size-table">
+        <p class="fit-info-table-hint">Desliza la tabla horizontalmente para ver todas las medidas.</p>
+        <div class="table-scroll" role="region" tabindex="0"
+          aria-label="Tabla de tallas; desplaza horizontalmente para ver todas las columnas">
+          <table class="fit-info-table standard-size-table">
           <thead><tr><th scope="col">Talla alfa</th><th scope="col">Talla EU</th>
             <th scope="col">Talla EE.UU.</th><th scope="col">Busto / pecho (cm)</th>
             <th scope="col">Cintura (cm)</th><th scope="col">Cadera (cm)</th></tr></thead>
@@ -4273,7 +4318,7 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
         show_outfit_labels=False,
         show_fit_details=True,
     )
-    virtual_try_on_panel = _virtual_try_on_panel(cart_recommendations)
+    virtual_try_on_panel = _virtual_try_on_panel()
     fit_information_content = _fit_information_content()
     results_heading = (
         '<div class="results-head">'
@@ -4330,6 +4375,7 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
     return template.format(
         supabase_url=escape(SUPABASE_URL, quote=True),
         supabase_publishable_key=escape(SUPABASE_PUBLISHABLE_KEY, quote=True),
+        supabase_captcha_site_key=escape(SUPABASE_CAPTCHA_SITE_KEY, quote=True),
         measurement_fields=_measurement_fields(
             {} if active_view == "home" else query
         ),
@@ -4359,6 +4405,9 @@ def renderizar_pagina(query: Dict[str, str]) -> str:
         catalog_link_current=' aria-current="page"' if active_view == "catalog" else "",
         try_on_link_current=' aria-current="page"' if active_view == "try-on" else "",
         info_link_current=' aria-current="page"' if active_view == "info" else "",
+        profile_link_current=(
+            ' aria-current="page"' if active_view == "profile" else ""
+        ),
         cart_link_current=' aria-current="page"' if active_view == "cart" else "",
         favorites_link_current=(
             'aria-current="page"' if active_view == "favorites" else ""
@@ -4408,6 +4457,13 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
         if parsed.path == "/healthz":
             self._send_content("ok", "text/plain; charset=utf-8")
             return
+        if parsed.path == "/api/mobile/v1/config":
+            self._send_json({
+                "api_version": 1,
+                "supabase_url": SUPABASE_URL,
+                "supabase_publishable_key": SUPABASE_PUBLISHABLE_KEY,
+            })
+            return
         if parsed.path == "/api/vton-products":
             query = parse_qs(parsed.query, keep_blank_values=True)
             self._send_json(
@@ -4452,6 +4508,40 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
                 "text/javascript; charset=utf-8",
                 cache_control="public, max-age=31536000, immutable",
             )
+            return
+        if parsed.path == "/connectivity.js":
+            self._send_static_file(
+                WEB_DIRECTORY / "connectivity.js",
+                "text/javascript; charset=utf-8",
+                cache_control="public, max-age=31536000, immutable",
+            )
+            return
+        if parsed.path == "/manifest.webmanifest":
+            self._send_static_file(
+                WEB_DIRECTORY / "manifest.webmanifest",
+                "application/manifest+json; charset=utf-8",
+                cache_control="no-cache",
+            )
+            return
+        if parsed.path == "/sw.js":
+            self._send_static_file(
+                WEB_DIRECTORY / "sw.js",
+                "text/javascript; charset=utf-8",
+                cache_control="no-cache",
+            )
+            return
+        if parsed.path == "/offline.html":
+            self._send_static_file(
+                WEB_DIRECTORY / "offline.html",
+                "text/html; charset=utf-8",
+                cache_control="no-cache",
+            )
+            return
+        if parsed.path == "/downloads/CalceWardrobe.apk":
+            self.send_response(302)
+            self.send_header("Location", ANDROID_RELEASE_APK_URL)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
             return
         if parsed.path.startswith("/assets/"):
             asset = (WEB_DIRECTORY / parsed.path.lstrip("/")).resolve()
@@ -5605,6 +5695,33 @@ class MedidasRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Vary", "Accept-Encoding")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header(
+            "Permissions-Policy",
+            "camera=(self), microphone=(), geolocation=()",
+        )
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; "
+            "script-src 'self' https://cdn.jsdelivr.net "
+            "https://hcaptcha.com https://*.hcaptcha.com; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com "
+            "https://hcaptcha.com https://*.hcaptcha.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: blob: https:; "
+            "connect-src 'self' https:; "
+            "frame-src 'self' https://hcaptcha.com https://*.hcaptcha.com; "
+            "media-src 'self' blob:; "
+            "object-src 'none'; base-uri 'self'; "
+            "form-action 'self' https:; frame-ancestors 'none'",
+        )
+        if IS_RENDER:
+            self.send_header(
+                "Strict-Transport-Security",
+                "max-age=31536000",
+            )
         if cache_control:
             self.send_header("Cache-Control", cache_control)
         if compressed:
