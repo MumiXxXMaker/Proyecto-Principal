@@ -800,96 +800,13 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertEqual(data["cards"], "")
         self.assertIn("Ingresa un presupuesto", data["result_text"])
 
-    def test_try_on_recommendation_selections_feed_the_try_on_list(self):
-        page = renderizar_pagina({"view": "try-on"})
-        recommendations = page.split(
-            'data-try-on-recommendations-outfits', 1
-        )[1].split("</section>", 1)[0]
-        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-
-        self.assertIn("data-catalog-card", recommendations)
-        self.assertIn("data-catalog-select", recommendations)
-        self.assertIn(
-            "'[data-try-on-recommendations-outfits] [data-catalog-card]'",
-            app_script,
-        )
-        self.assertIn(
-            'window.dispatchEvent(new Event("calce:catalog-selection-updated"))',
-            app_script,
-        )
-        self.assertIn(
-            'window.addEventListener("calce:catalog-selection-updated"',
-            app_script,
-        )
-        self.assertIn("renderTryOnProductOptions(\n        savedProducts,", app_script)
-
-    def test_try_on_recommendations_allow_direct_selection_and_full_carousel(self):
-        page = renderizar_pagina({"view": "try-on"})
-        recommendations = page.split(
-            'data-try-on-recommendations-outfits', 1
-        )[1].split("</section>", 1)[0]
-        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-
-        self.assertIn('data-try-on-recommendations-previous', page)
-        self.assertIn('data-try-on-recommendations-next', page)
-        self.assertIn("data-cart-add", recommendations)
-        self.assertIn("data-favorite-toggle", recommendations)
-        self.assertIn('event.target.closest("[data-cart-add]")', app_script)
-        self.assertIn('event.target.closest("[data-favorite-toggle]")', app_script)
-        self.assertIn(
-            "const isTryOnRecommendation = Boolean(",
-            app_script,
-        )
-        self.assertIn(
-            'item.dataset.catalogStore !== "Vestua" && !isTryOnRecommendation',
-            app_script,
-        )
-        self.assertIn(
-            "activeTryOnRecommendations = tryOnRecommendationCards;",
-            app_script,
-        )
-        self.assertIn(
-            "tryOnRecommendationPrevious.disabled = pageCount <= 1;",
-            app_script,
-        )
-
-    def test_try_on_recommendation_tooltip_cannot_block_clicks(self):
+    def test_try_on_product_tooltip_cannot_block_product_selection(self):
         app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
 
         self.assertIn('tooltip.style.pointerEvents = "none";', app_script)
+        self.assertIn('row.className = "try-on-product-row";', app_script)
         self.assertIn(
-            'imageLink.addEventListener("click", hideTryOnGarmentTooltip);',
-            app_script,
-        )
-
-    def test_try_on_recommendations_show_fit_badges_only_with_measurements(self):
-        page_without_measurements = renderizar_pagina({"view": "try-on"})
-        page_with_measurements = renderizar_pagina(
-            {
-                "view": "try-on",
-                "bust": "90",
-                "waist": "70",
-                "hip": "96",
-            }
-        )
-        recommendations_without_measurements = page_without_measurements.split(
-            'data-try-on-recommendations-outfits', 1
-        )[1].split("</section>", 1)[0]
-        recommendations_with_measurements = page_with_measurements.split(
-            'data-try-on-recommendations-outfits', 1
-        )[1].split("</section>", 1)[0]
-        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-
-        self.assertNotIn(
-            'class="catalog-fit-badge',
-            recommendations_without_measurements,
-        )
-        self.assertIn(
-            'class="catalog-fit-badge',
-            recommendations_with_measurements,
-        )
-        self.assertIn(
-            'window.location.replace(nextUrl)',
+            'row.addEventListener("pointerleave", hideTryOnGarmentTooltip);',
             app_script,
         )
 
@@ -1054,6 +971,23 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertNotIn("stickyHeader.prepend(searchForm)", app_script)
         self.assertNotIn("catalog-search-form--nav", app_script)
         self.assertNotIn("infoLink.after(searchForm)", app_script)
+
+    def test_mobile_catalog_filters_include_sort_and_view_controls(self):
+        page = renderizar_pagina({"view": "catalog"})
+        catalog = page.split('data-garment-catalog', 1)[1].split("</section>", 1)[0]
+        filter_dialog = catalog.split(
+            'data-catalog-filters-dialog', 1
+        )[1].split("</dialog>", 1)[0]
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('data-catalog-display-options hidden', filter_dialog)
+        self.assertLess(
+            filter_dialog.index("data-catalog-display-options"),
+            filter_dialog.index('class="catalog-sidebar"'),
+        )
+        self.assertIn('window.matchMedia("(max-width: 760px)")', app_script)
+        self.assertIn("displayOptions.append(sortLabel, viewControls)", app_script)
+        self.assertIn("sortPlaceholder.after(sortLabel)", app_script)
+        self.assertIn("viewPlaceholder.after(viewControls)", app_script)
 
     def test_catalog_search_heading_is_half_size_without_changing_catalog_title(self):
         searched_page = renderizar_pagina(
@@ -1285,6 +1219,23 @@ class ExcelCatalogTests(unittest.TestCase):
         for impact in ("muy-alto", "alto", "medio", "bajo"):
             self.assertIn(f".impact.{impact}", styles)
 
+    def test_mobile_size_table_explains_horizontal_scroll_and_is_keyboard_accessible(self):
+        page = renderizar_pagina({"view": "info"})
+
+        self.assertIn(
+            '<p class="fit-info-table-hint">'
+            "Desliza la tabla horizontalmente para ver todas las medidas.</p>",
+            page,
+        )
+        self.assertIn(
+            'class="table-scroll" role="region" tabindex="0"',
+            page,
+        )
+        self.assertIn(
+            'aria-label="Tabla de tallas; desplaza horizontalmente para ver todas las columnas"',
+            page,
+        )
+
     def test_wizard_measurement_step_precedes_summary_step(self):
         page = renderizar_pagina(
             {
@@ -1408,6 +1359,128 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('data-wizard-panel="2"', page)
         self.assertIn('data-wizard-panel="3"', page)
 
+    def test_mobile_app_navigation_links_main_views_and_account_settings(self):
+        home_page = renderizar_pagina({})
+        profile_page = renderizar_pagina({"view": "profile"})
+
+        def mobile_navigation(page):
+            start = page.index('<nav class="mobile-app-nav"')
+            end = page.index("</nav>", start) + len("</nav>")
+            return page[start:end]
+
+        home_navigation = mobile_navigation(home_page)
+        profile_navigation = mobile_navigation(profile_page)
+        labels = [
+            item.split("<span>", 1)[1].split("</span>", 1)[0]
+            for item in home_navigation.split("<a ")[1:]
+        ]
+
+        self.assertEqual(
+            [
+                "Home",
+                "Catálogo",
+                "Tu Calce",
+                "Probador",
+                "Cuenta",
+                "Info",
+            ],
+            labels,
+        )
+        self.assertIn('href="/?view=storefront" aria-current="page"', home_navigation)
+        self.assertIn('href="/?view=catalog&amp;preference=regular"', home_navigation)
+        self.assertIn('href="/?view=home"', home_navigation)
+        self.assertIn('href="/?view=try-on"', home_navigation)
+        self.assertIn('href="/?view=info"', home_navigation)
+        self.assertNotIn("Descargar", home_navigation)
+        header_actions = home_page.split('<div class="nav-actions">', 1)[1].split(
+            "</div>", 1
+        )[0]
+        self.assertLess(
+            header_actions.index('class="android-app-download-nav"'),
+            header_actions.index('class="cart-link"'),
+        )
+        self.assertIn(
+            'href="https://github.com/MumiXxXMaker/Proyecto-Principal/'
+            'releases/latest/download/CalceWardrobe.apk"',
+            header_actions,
+        )
+        self.assertIn('aria-label="Descargar la aplicación para Android"', header_actions)
+        self.assertIn(
+            '<span class="android-app-download-label">Descargar app</span>',
+            header_actions,
+        )
+        self.assertIn(
+            'href="/?view=profile" aria-current="page"',
+            profile_navigation,
+        )
+        self.assertIn('aria-label="Cuenta, ajustes de cuenta"', profile_navigation)
+
+    def test_account_menu_uses_profile_identity_and_sections(self):
+        page = renderizar_pagina({"view": "profile"})
+        account_menu = page.split(
+            '<aside class="profile-account-menu"', 1
+        )[1].split("</aside>", 1)[0]
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn("data-profile-account-avatar", account_menu)
+        self.assertIn("data-profile-account-name>Mi Perfil</strong>", account_menu)
+        self.assertIn("data-profile-account-email", account_menu)
+        self.assertIn('data-profile-tab="account"', account_menu)
+        self.assertIn('data-profile-tab="payment"', account_menu)
+        self.assertIn('data-profile-tab="address"', account_menu)
+        self.assertIn('href="/?view=favorites"', account_menu)
+        self.assertIn("<span>Favoritos</span>", account_menu)
+        self.assertIn('href="/?view=home"', account_menu)
+        self.assertIn("<span>Tu Calce</span>", account_menu)
+        self.assertIn("data-open-saved-calce-profiles", account_menu)
+        self.assertIn("<span>Perfiles Guardados</span>", account_menu)
+        self.assertEqual(
+            account_menu.count('class="profile-account-menu-icon"'),
+            6,
+        )
+        self.assertIn('class="profile-account-signout"', account_menu)
+        self.assertIn(
+            'document.querySelectorAll(\n    "[data-open-saved-calce-profiles]"',
+            app_script,
+        )
+        self.assertEqual(page.count("data-supabase-sign-out"), 2)
+        self.assertIn("updateProfileAccountIdentity(", app_script)
+        self.assertIn('document.querySelectorAll("[data-supabase-sign-out]")', app_script)
+
+    def test_web_profile_navigation_is_independent_of_android_app(self):
+        storefront_page = renderizar_pagina({"view": "storefront"})
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('href="/?view=profile#profile-account-data"', storefront_page)
+        self.assertNotIn("isAndroidApp", app_script)
+        self.assertNotIn("calce-android-app", app_script)
+
+    def test_mobile_account_sections_open_separately_and_return_to_menu(self):
+        page = renderizar_pagina({"view": "profile"})
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+
+        self.assertIn('class="profile-page-layout" data-profile-page-layout', page)
+        self.assertEqual(page.count("data-profile-menu-back"), 3)
+        self.assertIn(
+            'data-profile-menu-back>← Menú de Cuenta</button>',
+            page,
+        )
+        self.assertIn('showSection: true', app_script)
+        self.assertIn('profilePageLayout?.classList.remove("is-section-open");', app_script)
+        self.assertIn('"#profile-account-data"', app_script)
+        self.assertIn(
+            ".profile-page-layout.is-section-open .profile-account-menu "
+            "{ display: none; }",
+            styles,
+        )
+        self.assertIn(
+            ".profile-page-layout:not(.is-section-open) .profile-page-content "
+            "{ display: none; }",
+            styles,
+        )
+        self.assertIn(".profile-section-back { display: inline-flex; }", styles)
+
     def test_supabase_account_controls_and_row_security_schema_are_present(self):
         page = renderizar_pagina({})
         schema = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
@@ -1494,9 +1567,17 @@ class ExcelCatalogTests(unittest.TestCase):
             '<div class="profile-tabs" role="tablist" aria-label="Secciones de Mi Perfil">',
             page,
         )
+        account_menu = page.split(
+            '<aside class="profile-account-menu"', 1
+        )[1].split("</aside>", 1)[0]
+        self.assertIn("data-profile-account-avatar", account_menu)
+        self.assertIn("data-profile-account-name>Mi Perfil</strong>", account_menu)
+        self.assertIn("data-profile-account-email", account_menu)
+        self.assertIn('class="profile-account-signout"', account_menu)
         self.assertIn('data-profile-tab="account"', page)
         self.assertIn('data-profile-tab="payment"', page)
-        self.assertIn('data-profile-tab="address">Dirección</button>', page)
+        self.assertIn('data-profile-tab="address"', page)
+        self.assertIn("<span>Dirección</span>", page)
         self.assertIn('role="tabpanel"', page)
         self.assertIn('aria-labelledby="profile-tab-account"', page)
         self.assertIn('data-profile-tab-panel="payment" hidden>', page)
@@ -1556,14 +1637,16 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn("data-payment-detected-brand", page)
         self.assertNotIn('autocomplete="cc-number"', page)
         self.assertNotIn('autocomplete="cc-csc"', page)
-        self.assertIn('data-supabase-sign-out hidden>Cerrar sesión</button>', page)
+        self.assertIn('data-supabase-sign-out hidden', page)
+        self.assertEqual(page.count("data-supabase-sign-out"), 2)
         self.assertIn('data-profile-email', page)
         app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
         self.assertIn("profileMenu.hidden = !user", app_script)
         self.assertIn("profileEditLink.hidden = !user", app_script)
         self.assertIn("renderSavedCalcePhotoTooltip(photo)", app_script)
         self.assertIn("savedCalceProfilesDialog?.showModal()", app_script)
-        self.assertIn("signOutButton.hidden = !user", app_script)
+        self.assertIn('document.querySelectorAll("[data-supabase-sign-out]")', app_script)
+        self.assertIn("updateProfileAccountIdentity(", app_script)
         self.assertIn("supabaseClient.auth.signOut()", app_script)
         self.assertIn("await handleAuthSession(null)", app_script)
         self.assertIn("clearSelectedCatalogGarments();", app_script)
@@ -1797,12 +1880,28 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('searchParams.set("auth_action", "update-password")', app_script)
         self.assertIn('event === "PASSWORD_RECOVERY"', app_script)
         self.assertIn("auth.updateUser({ password })", app_script)
+        self.assertIn("getAuthCaptchaToken()", app_script)
+        self.assertIn("resetAuthCaptcha(captchaToken)", app_script)
+        self.assertIn("options: { captchaToken }", app_script)
+        self.assertIn("captchaToken,", app_script)
+        self.assertIn("https://js.hcaptcha.com/1/api.js?render=explicit", app_script)
+        self.assertIn(
+            "captchaContainer.hidden = !captchaSiteKey || updatingPassword",
+            app_script,
+        )
+        self.assertIn('error?.code === "same_password"', app_script)
+        self.assertIn(
+            "La nueva contraseña debe ser diferente de la contraseña anterior.",
+            app_script,
+        )
         self.assertIn("recoveryEmail.toLowerCase()", app_script)
         self.assertIn('scope: "local"', app_script)
         self.assertIn(
-            "Contraseña actualizada. Inicia sesión con tu nueva contraseña.",
+            "Contraseña actualizada. Sesión iniciada automáticamente.",
             app_script,
         )
+        self.assertIn("setAuthControls(data.user)", app_script)
+        self.assertIn("window.location.assign(authReturnUrl)", app_script)
         self.assertIn(
             "if (!passwordRecoveryMode || !signedInUser?.id || !supabaseClient)",
             app_script,
@@ -2114,6 +2213,22 @@ class ExcelCatalogTests(unittest.TestCase):
         )
         self.assertIn("await tryOnPhotoSavePromise", app_script)
 
+    def test_try_on_hides_photo_panel_after_photo_selection(self):
+        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        sync_start = app_script.index("const syncTryOnPhoto = () =>")
+        sync_end = app_script.index("const hideTryOnGarmentTooltip", sync_start)
+        photo_sync = app_script[sync_start:sync_end]
+
+        self.assertIn(
+            "tryOnPersonPanel.hidden = hasPhotoForTryOn",
+            photo_sync,
+        )
+        self.assertIn(
+            "tryOnChangePhotoButton.hidden = !hasPhotoForTryOn",
+            photo_sync,
+        )
+        self.assertIn('tryOnChangePhotoButton?.addEventListener("click"', app_script)
+
     def test_try_on_photo_removal_keeps_the_source_photo_for_reload(self):
         app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
         dismiss_start = app_script.index("const dismissTryOnPhoto = () =>")
@@ -2161,22 +2276,6 @@ class ExcelCatalogTests(unittest.TestCase):
             app_script,
         )
         self.assertNotIn("location.assign", handler)
-
-    def test_try_on_recommendation_images_show_hover_tooltips(self):
-        app_script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-        tooltip_binding_start = app_script.index(
-            "tryOnRecommendationCards.forEach(card =>"
-        )
-        tooltip_binding_end = app_script.index(
-            "const renderTryOnProductOptions",
-            tooltip_binding_start,
-        )
-        tooltip_binding = app_script[tooltip_binding_start:tooltip_binding_end]
-
-        self.assertIn('card.querySelectorAll(".catalog-product-link")', tooltip_binding)
-        self.assertIn('imageLink.setAttribute("aria-describedby", "vton-garment-tooltip")', tooltip_binding)
-        self.assertIn('imageLink.addEventListener("pointerenter"', tooltip_binding)
-        self.assertIn('imageLink.addEventListener("focus"', tooltip_binding)
 
     def test_render_blueprint_is_public_and_free(self):
         render_config = (ROOT.parent / "render.yaml").read_text(encoding="utf-8")
@@ -2355,6 +2454,25 @@ class ExcelCatalogTests(unittest.TestCase):
             search_result["cards"],
         )
         self.assertNotIn("Referencia usada:", search_result["cards"])
+
+    def test_home_storefront_sections_are_hidden_on_mobile_only(self):
+        storefront_page = renderizar_pagina({})
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+        mobile_styles = styles.rsplit("@media (max-width: 760px) {", 1)[1]
+
+        self.assertIn('<span class="eyebrow">Explora por estilo</span>', storefront_page)
+        self.assertIn('<span class="eyebrow">Nuestra forma de verlo</span>', storefront_page)
+        self.assertRegex(
+            mobile_styles,
+            r"#storefront-panel \.storefront-section,\s*"
+            r"#storefront-panel \.storefront-story\s*\{\s*display: none;\s*\}",
+        )
+        self.assertRegex(
+            mobile_styles,
+            r"#storefront-panel > \.android-app-download\s*\{\s*display: none;\s*\}",
+        )
+        self.assertNotIn("#storefront-panel .storefront-how-to", mobile_styles)
+        self.assertNotIn("#storefront-panel .storefront-promise", mobile_styles)
 
     def test_catalog_and_home_are_separate_linked_views(self):
         storefront_page = renderizar_pagina({})
@@ -3023,6 +3141,7 @@ class ExcelCatalogTests(unittest.TestCase):
             page,
         )
         self.assertIn('aria-describedby="recommendations-help"', page)
+        self.assertNotIn(">?</button>", page)
         self.assertIn('data-size-bust-min="76.0"', page)
         self.assertIn('data-size-waist-max="62.0"', page)
         self.assertIn('data-size-hip-max="88.0"', page)
