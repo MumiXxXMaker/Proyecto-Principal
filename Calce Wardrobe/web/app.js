@@ -102,7 +102,14 @@ const profileTabButtons = Array.from(
 const profileTabPanels = Array.from(
   document.querySelectorAll("[data-profile-tab-panel]"),
 );
-const activateProfileTab = (name, { focus = false, updateHash = false } = {}) => {
+const profilePageLayout = document.querySelector("[data-profile-page-layout]");
+const profileMenuBackButtons = Array.from(
+  document.querySelectorAll("[data-profile-menu-back]"),
+);
+const activateProfileTab = (
+  name,
+  { focus = false, focusPanel = false, updateHash = false, showSection = false } = {},
+) => {
   const activeTab = profileTabButtons.find(tab => tab.dataset.profileTab === name);
   const activePanel = profileTabPanels.find(panel => panel.dataset.profileTabPanel === name);
   if (!activeTab || !activePanel) return;
@@ -114,6 +121,7 @@ const activateProfileTab = (name, { focus = false, updateHash = false } = {}) =>
   profileTabPanels.forEach(panel => {
     panel.hidden = panel !== activePanel;
   });
+  profilePageLayout?.classList.toggle("is-section-open", showSection);
   if (updateHash && window.location.hash !== `#${activePanel.id}`) {
     window.history.replaceState(
       window.history.state,
@@ -121,12 +129,20 @@ const activateProfileTab = (name, { focus = false, updateHash = false } = {}) =>
       `${window.location.pathname}${window.location.search}#${activePanel.id}`,
     );
   }
-  if (focus) activeTab.focus();
+  if (focusPanel && window.matchMedia("(max-width: 760px)").matches) {
+    activePanel.querySelector("[data-profile-menu-back]")?.focus();
+  } else if (focus) {
+    activeTab.focus();
+  }
 };
 if (profileTabButtons.length && profileTabPanels.length) {
   profileTabButtons.forEach(tab => {
     tab.addEventListener("click", () => {
-      activateProfileTab(tab.dataset.profileTab, { updateHash: true });
+      activateProfileTab(tab.dataset.profileTab, {
+        focusPanel: true,
+        showSection: true,
+        updateHash: true,
+      });
     });
   });
   profileTabList.addEventListener("keydown", event => {
@@ -142,20 +158,51 @@ if (profileTabButtons.length && profileTabPanels.length) {
     event.preventDefault();
     activateProfileTab(profileTabButtons[nextIndex].dataset.profileTab, {
       focus: true,
+      focusPanel: true,
+      showSection: true,
       updateHash: true,
     });
   });
-  const tabFromHash = ["payment", "address"].find(name =>
-    window.location.hash === `#profile-${name}`,
-  ) || "account";
-  activateProfileTab(tabFromHash);
-  window.addEventListener("hashchange", () => {
-    const hashTab = ["payment", "address"].find(name =>
+  const tabFromHash = window.location.hash === "#profile-account-data"
+    ? "account"
+    : ["payment", "address"].find(name =>
       window.location.hash === `#profile-${name}`,
     ) || "account";
-    activateProfileTab(hashTab);
+  const hasProfileTabHash = [
+    "#profile-account-data",
+    "#profile-payment",
+    "#profile-address",
+  ].includes(window.location.hash);
+  activateProfileTab(tabFromHash, { showSection: hasProfileTabHash });
+  window.addEventListener("hashchange", () => {
+    const hashTab = window.location.hash === "#profile-account-data"
+      ? "account"
+      : ["payment", "address"].find(name =>
+        window.location.hash === `#profile-${name}`,
+      ) || "account";
+    const hasHashTab = [
+      "#profile-account-data",
+      "#profile-payment",
+      "#profile-address",
+    ].includes(window.location.hash);
+    activateProfileTab(hashTab, { showSection: hasHashTab });
   });
 }
+profileMenuBackButtons.forEach(button => {
+  button.addEventListener("click", () => {
+    profilePageLayout?.classList.remove("is-section-open");
+    if (window.location.hash.startsWith("#profile-")) {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${window.location.search}`,
+      );
+    }
+    profileTabButtons.find(tab =>
+      tab.getAttribute("aria-selected") === "true",
+    )?.focus();
+  });
+});
 
 const readJsonResponse = async (response, endpoint) => {
   const body = await response.text();
@@ -1323,7 +1370,9 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
     const cancelEmailConfirmationButton = document.querySelector(
       "[data-supabase-cancel-email-confirmation]",
     );
-    const signOutButton = document.querySelector("[data-supabase-sign-out]");
+    const signOutButtons = Array.from(
+      document.querySelectorAll("[data-supabase-sign-out]"),
+    );
     const profileMenu = document.querySelector("[data-profile-menu]");
     const profileGreeting = document.querySelector("[data-profile-greeting]");
     const profileEmail = document.querySelector("[data-profile-email]");
@@ -1355,8 +1404,24 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
     };
     const navAccountLinks = document.querySelector(".nav-account-links");
     const profileName = document.querySelector("[data-profile-name]");
+    const profileAccountName = document.querySelector("[data-profile-account-name]");
+    const profileAccountEmail = document.querySelector("[data-profile-account-email]");
     const profileAvatar = document.querySelector("[data-profile-avatar]");
+    const profileAccountAvatar = document.querySelector(
+      "[data-profile-account-avatar]",
+    );
     const profileAvatarPreview = document.querySelector("[data-profile-avatar-preview]");
+    const updateProfileAccountIdentity = (firstName, lastName, email) => {
+      const fullName = [firstName, lastName].filter(Boolean).join(" ");
+      profileName.textContent = firstName || email || "Mi Perfil";
+      if (profileAccountName) {
+        profileAccountName.textContent = fullName || email || "Mi Perfil";
+      }
+      if (profileEmail) profileEmail.textContent = email || "Cuenta activa";
+      if (profileAccountEmail) {
+        profileAccountEmail.textContent = email || "Cuenta activa";
+      }
+    };
     const profileAvatarInput = document.getElementById("profile-avatar-input");
     const removeProfileAvatarButton = document.querySelector(
       "[data-remove-profile-avatar]",
@@ -2021,7 +2086,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
     let profileAvatarPathValue;
     let profileAvatarUrl;
     const renderProfileAvatar = source => {
-      [profileAvatar, profileAvatarPreview].forEach(image => {
+      [profileAvatar, profileAccountAvatar, profileAvatarPreview].forEach(image => {
         image.hidden = !source;
         if (source) image.src = source;
         else image.removeAttribute("src");
@@ -2408,7 +2473,9 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       if (cartSignInLink) cartSignInLink.hidden = Boolean(user);
       profileMenu.hidden = !user;
       profileGreeting.hidden = !user;
-      signOutButton.hidden = !user;
+      signOutButtons.forEach(button => {
+        button.hidden = !user;
+      });
       profileEditLink.hidden = !user;
       profileAccountLink.hidden = !user;
       if (profileFavoritesLink) profileFavoritesLink.hidden = !user;
@@ -2431,13 +2498,15 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       renderProfileAddresses(user);
       renderCheckoutAddresses(user);
       profileEmail.hidden = !user;
-      profileEmail.textContent = user?.email || "Cuenta activa";
       updateNavAccountLinks();
       profileFields.forEach(field => { field.disabled = !user; });
       if (rememberCheckbox) rememberCheckbox.disabled = !user;
       if (rememberPhotoInput) rememberPhotoInput.disabled = !user;
-      profileName.textContent = user?.user_metadata?.first_name
-        || user?.email || "Mi Perfil";
+      updateProfileAccountIdentity(
+        user?.user_metadata?.first_name,
+        user?.user_metadata?.last_name,
+        user?.email,
+      );
       updateProfileGreeting(
         user?.user_metadata?.first_name,
         user?.user_metadata?.last_name,
@@ -2454,7 +2523,6 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         renderProfileAvatar(null);
         profileFields.forEach(field => { field.value = ""; });
         if (profileEmailInput) profileEmailInput.value = "";
-        profileName.textContent = "Mi Perfil";
       }
       accountLinks.forEach(link => {
         link.hidden = Boolean(user);
@@ -2704,7 +2772,7 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       if (commitProfileName) {
         savedProfileFirstName = firstName;
         savedProfileLastName = lastName;
-        profileName.textContent = firstName || signedInUser.email || "Mi Perfil";
+        updateProfileAccountIdentity(firstName, lastName, signedInUser.email);
         updateProfileGreeting(firstName, lastName);
       }
       return true;
@@ -2789,7 +2857,11 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         profileLastNameInput.value = user.user_metadata?.last_name || "";
         savedProfileFirstName = profileFirstNameInput.value;
         savedProfileLastName = profileLastNameInput.value;
-        profileName.textContent = profileFirstNameInput.value || user.email || "Mi Perfil";
+        updateProfileAccountIdentity(
+          profileFirstNameInput.value,
+          profileLastNameInput.value,
+          user.email,
+        );
         updateProfileGreeting(savedProfileFirstName, savedProfileLastName);
         profileEmailInput.value = user.email || "";
         showAccountStatus("Sesión iniciada. Completa tus datos de cuenta para guardarlos.");
@@ -2800,8 +2872,11 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       profileLastNameInput.value = data.last_name || user.user_metadata?.last_name || "";
       savedProfileFirstName = profileFirstNameInput.value;
       savedProfileLastName = profileLastNameInput.value;
-      profileName.textContent = profileFirstNameInput.value
-        || data.email || user.email || "Mi Perfil";
+      updateProfileAccountIdentity(
+        profileFirstNameInput.value,
+        profileLastNameInput.value,
+        data.email || user.email,
+      );
       updateProfileGreeting(savedProfileFirstName, savedProfileLastName);
       profilePhoneInput.value = (data.phone || "")
         .replace(/^\+56 9 /, "").replace(" ", "");
@@ -3346,9 +3421,11 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         updatePasswordButton.disabled = false;
       }
     });
-    signOutButton.addEventListener("click", async () => {
+    signOutButtons.forEach(button => button.addEventListener("click", async () => {
       if (!supabaseClient || !signedInUser) return;
-      signOutButton.disabled = true;
+      signOutButtons.forEach(signOutControl => {
+        signOutControl.disabled = true;
+      });
       try {
         const { error } = await supabaseClient.auth.signOut();
         if (error) {
@@ -3366,9 +3443,11 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
         showAccountStatus(`No se pudo cerrar sesión: ${error.message}`);
         console.error("No se pudo cerrar la sesión de Supabase.", error);
       } finally {
-        signOutButton.disabled = false;
+        signOutButtons.forEach(signOutControl => {
+          signOutControl.disabled = false;
+        });
       }
-    });
+    }));
     rememberCheckbox?.addEventListener("change", saveProfileImmediately);
     const formatProfilePhone = () => {
       if (!profilePhoneInput) return;
@@ -3582,7 +3661,9 @@ document.querySelectorAll('form[action="/"]').forEach(form => {
       if (passwordResetButton) passwordResetButton.disabled = true;
       if (sendPasswordResetButton) sendPasswordResetButton.disabled = true;
       if (updatePasswordButton) updatePasswordButton.disabled = true;
-      signOutButton.hidden = true;
+      signOutButtons.forEach(button => {
+        button.hidden = true;
+      });
       showAccountStatus("Falta configurar SUPABASE_PUBLISHABLE_KEY en el entorno del servidor.");
       finishAuthStateInitialization(false);
       redirectUnauthenticatedView();
@@ -3706,6 +3787,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const filterCount = catalog.querySelector("[data-catalog-filter-count]");
   const viewCount = catalog.querySelector(".catalog-view-count");
   const viewButtons = catalog.querySelectorAll("[data-catalog-view]");
+  const sortLabel = sortSelect?.closest(".catalog-sort-label");
+  const viewControls = catalog.querySelector(".catalog-view-controls");
+  const displayOptions = catalog.querySelector("[data-catalog-display-options]");
   const selectionBar = catalog.querySelector("[data-catalog-selection-bar]");
   const selectionStatus = catalog.querySelector("[data-catalog-selection-status]");
   const tryOnButton = catalog.querySelector("[data-catalog-try-on]");
@@ -3732,6 +3816,32 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const pageLabel = catalog.querySelector("[data-catalog-page]");
   const catalogPagePanel = catalog.closest('[data-page-panel="catalog"]');
   const catalogViewActive = Boolean(catalogPagePanel && !catalogPagePanel.hidden);
+  if (sortLabel && viewControls && displayOptions) {
+    const sortPlaceholder = document.createElement("span");
+    sortPlaceholder.hidden = true;
+    sortLabel.before(sortPlaceholder);
+    const viewPlaceholder = document.createElement("span");
+    viewPlaceholder.hidden = true;
+    viewControls.before(viewPlaceholder);
+
+    const mobileViewport = window.matchMedia("(max-width: 760px)");
+    const moveDisplayOptions = () => {
+      if (mobileViewport.matches) {
+        displayOptions.hidden = false;
+        displayOptions.append(sortLabel, viewControls);
+      } else {
+        sortPlaceholder.after(sortLabel);
+        viewPlaceholder.after(viewControls);
+        displayOptions.hidden = true;
+      }
+    };
+    moveDisplayOptions();
+    if (mobileViewport.addEventListener) {
+      mobileViewport.addEventListener("change", moveDisplayOptions);
+    } else {
+      mobileViewport.addListener(moveDisplayOptions);
+    }
+  }
   if (searchForm && catalogViewActive) {
     searchForm.classList.add("catalog-search-form--catalog");
   }
@@ -3950,9 +4060,6 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const bindCard = item => {
     const checkbox = item.querySelector("[data-catalog-select]");
     if (checkbox) {
-      const isTryOnRecommendation = Boolean(
-        item.closest("[data-try-on-recommendations-outfits]"),
-      );
       const productUrl = item.querySelector(".catalog-buy-link")?.href;
       const productName = item.querySelector(".catalog-item-info h3")?.textContent?.trim();
       const quantityInput = item.querySelector("[data-catalog-quantity]");
@@ -4013,7 +4120,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
         const selectedUrl = productLink.href;
         const previousProduct = selectedCatalogGarments.get(selectedUrl);
         if (checkbox.checked) {
-          if (item.dataset.catalogStore !== "Vestua" && !isTryOnRecommendation) {
+          if (item.dataset.catalogStore !== "Vestua") {
             checkbox.checked = false;
             openCatalogSizeDialog(
               checkbox,
@@ -4081,9 +4188,6 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (image.complete && image.naturalWidth === 0) image.dispatchEvent(new Event("error"));
   };
   catalog.querySelectorAll("[data-catalog-card]").forEach(bindCard);
-  document.querySelectorAll(
-    '[data-try-on-recommendations-outfits] [data-catalog-card]',
-  ).forEach(bindCard);
   updateSelection();
 
   const loadPage = async page => {
@@ -4312,7 +4416,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   if (!wizard) return;
 
   const profileMenu = document.querySelector("[data-profile-menu]");
-  const profileSavedProfilesButton = document.querySelector(
+  const profileSavedProfilesButtons = document.querySelectorAll(
     "[data-open-saved-calce-profiles]",
   );
   const savedCalceProfilesDialog = document.querySelector(
@@ -4477,9 +4581,21 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     "[data-vton-closet-gender]",
   );
   const tryOnProductList = tryOnPanel?.querySelector("[data-vton-product-list]");
+  const tryOnStoreProductsDialog = tryOnPanel?.querySelector(
+    "[data-vton-store-products-dialog]",
+  );
+  const tryOnStoreProductsOpenButton = tryOnPanel?.querySelector(
+    "[data-vton-store-products-open]",
+  );
+  const tryOnStoreProductsCount = tryOnPanel?.querySelector(
+    "[data-vton-store-products-count]",
+  );
   const tryOnGarmentTooltip = tryOnPanel?.querySelector("[data-vton-garment-tooltip]");
   const tryOnTooltipImage = tryOnPanel?.querySelector("[data-vton-tooltip-image]");
   const tryOnTooltipTitle = tryOnPanel?.querySelector("[data-vton-tooltip-title]");
+  const tryOnPersonPanel = tryOnPanel?.querySelector("[data-vton-person-panel]");
+  const tryOnLayout = tryOnPersonPanel?.closest(".try-on-layout");
+  const tryOnChangePhotoButton = tryOnPanel?.querySelector("[data-vton-change-photo]");
   const tryOnPersonPreview = tryOnPanel?.querySelector("[data-vton-person-preview]");
   const tryOnClosetPersonPreview = tryOnPanel?.querySelector(
     "[data-vton-closet-person-preview]",
@@ -4489,6 +4605,9 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   );
   const tryOnClosetPersonDropZone = tryOnPanel?.querySelector(
     "[data-vton-closet-person-drop-zone]",
+  );
+  const tryOnClosetPersonChangeButton = tryOnPanel?.querySelector(
+    "[data-vton-closet-person-change]",
   );
   const tryOnClosetPersonRemoveButton = tryOnPanel?.querySelector(
     "[data-vton-closet-person-remove]",
@@ -4662,52 +4781,6 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const tryOnResult = tryOnPanel?.querySelector("[data-vton-result]");
   const tryOnResultImage = tryOnPanel?.querySelector("[data-vton-result-image]");
   const tryOnResultStatus = tryOnPanel?.querySelector("[data-vton-result-status]");
-  const tryOnRecommendationCards = Array.from(
-    tryOnPanel?.querySelectorAll("[data-try-on-recommendations-outfits] > .storefront-outfit") || [],
-  );
-  const tryOnRecommendationPrevious = tryOnPanel?.querySelector(
-    "[data-try-on-recommendations-previous]",
-  );
-  const tryOnRecommendationNext = tryOnPanel?.querySelector(
-    "[data-try-on-recommendations-next]",
-  );
-  let activeTryOnRecommendations = [];
-  let activeTryOnRecommendationPage = 0;
-  const tryOnRecommendationsPerPage = 1;
-  const showTryOnRecommendationPage = page => {
-    const pageCount = Math.ceil(
-      activeTryOnRecommendations.length / tryOnRecommendationsPerPage,
-    );
-    if (!pageCount) {
-      if (tryOnRecommendationPrevious) tryOnRecommendationPrevious.disabled = true;
-      if (tryOnRecommendationNext) tryOnRecommendationNext.disabled = true;
-      return;
-    }
-    activeTryOnRecommendationPage = (page + pageCount) % pageCount;
-    const firstCard = activeTryOnRecommendationPage * tryOnRecommendationsPerPage;
-    tryOnRecommendationCards.forEach(card => {
-      const cardIndex = activeTryOnRecommendations.indexOf(card);
-      const isActive = cardIndex >= firstCard
-        && cardIndex < firstCard + tryOnRecommendationsPerPage;
-      card.hidden = !isActive;
-      card.setAttribute("aria-hidden", String(!isActive));
-    });
-    if (tryOnRecommendationPrevious) {
-      tryOnRecommendationPrevious.disabled = pageCount <= 1;
-    }
-    if (tryOnRecommendationNext) tryOnRecommendationNext.disabled = pageCount <= 1;
-  };
-  activeTryOnRecommendations = tryOnRecommendationCards;
-  showTryOnRecommendationPage(0);
-  tryOnRecommendationPrevious?.addEventListener(
-    "click",
-    () => showTryOnRecommendationPage(activeTryOnRecommendationPage - 1),
-  );
-  tryOnRecommendationNext?.addEventListener(
-    "click",
-    () => showTryOnRecommendationPage(activeTryOnRecommendationPage + 1),
-  );
-
   const tryOnProviderHelpText = {
     automatic: "Prueba en orden los proveedores configurados y compatibles con tus prendas.",
     rapidapi: "Usa Try on Clothes Pro directamente; no activa un proveedor alternativo.",
@@ -4848,22 +4921,22 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     ) || [],
     option => option.dataset.garmentId,
   );
+  const canTryClosetGarments = garments => garments.length === 1
+    || (
+      garments.length === 2
+      && garments.some(garment => garment.category === "upper_body")
+      && garments.some(garment => garment.category === "lower_body")
+    );
   const updateCustomTryOnButton = () => {
     const selectedGarments = selectedClosetOutfitGarmentIds()
       .map(id => savedClosetGarments.find(garment => garment.id === id))
       .filter(Boolean);
-    const canTrySelectedGarments = selectedGarments.length === 1
-      || (
-        selectedGarments.length === 2
-        && selectedGarments.some(garment => garment.category === "upper_body")
-        && selectedGarments.some(garment => garment.category === "lower_body")
-      );
     if (tryOnCustomGenerateButton) {
       tryOnCustomGenerateButton.disabled = (
         !hasClosetPersonPhoto()
         || (
           selectedGarments.length
-            ? !canTrySelectedGarments
+            ? !canTryClosetGarments(selectedGarments)
             : !customGarmentFile
         )
       );
@@ -4895,11 +4968,8 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     const selectedGarments = selectedClosetOutfitGarmentIds()
       .map(id => savedClosetGarments.find(garment => garment.id === id))
       .filter(Boolean);
-    const hasOneUpperAndLower = selectedGarments.length === 2
-      && selectedGarments.some(garment => garment.category === "upper_body")
-      && selectedGarments.some(garment => garment.category === "lower_body");
     tryOnClosetOutfitTryOnButton.disabled =
-      !hasClosetPersonPhoto() || !hasOneUpperAndLower;
+      !hasClosetPersonPhoto() || !canTryClosetGarments(selectedGarments);
   };
   const updateSavedGarmentSelectionButton = (button, selected) => {
     const garmentName = button.dataset.garmentName || "prenda";
@@ -4951,10 +5021,18 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   const selectedTryOnProductOptions = () => Array.from(
     tryOnProductSelect?.selectedOptions || [],
   ).filter(option => option.value);
+  const updateTryOnStoreProductsCount = () => {
+    if (tryOnStoreProductsCount) {
+      tryOnStoreProductsCount.textContent = String(
+        selectedTryOnProductOptions().length,
+      );
+    }
+  };
   const updateTryOnSaveOutfitButton = () => {
     if (tryOnSaveOutfitButton) {
       tryOnSaveOutfitButton.disabled = selectedTryOnProductOptions().length === 0;
     }
+    updateTryOnStoreProductsCount();
   };
 
   const savedGarmentsBucket = "user-profile-photos";
@@ -6032,6 +6110,15 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       && tryOnPhotoSelectionMade
       ? selectedPhoto
       : null;
+    const hasPhotoForTryOn = Boolean(photoForTryOn);
+    if (tryOnPersonPanel) tryOnPersonPanel.hidden = hasPhotoForTryOn;
+    if (tryOnChangePhotoButton) {
+      tryOnChangePhotoButton.hidden = !hasPhotoForTryOn;
+    }
+    tryOnLayout?.classList.toggle(
+      "try-on-layout--person-hidden",
+      hasPhotoForTryOn,
+    );
     if (photoForTryOn) {
       tryOnPersonObjectUrl = URL.createObjectURL(photoForTryOn);
       tryOnPersonPreview.src = tryOnPersonObjectUrl;
@@ -6055,6 +6142,12 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
       && (closetPersonPhotoOverrideActive || tryOnPhotoSelectionMade)
       ? closetPersonPhoto
       : null;
+    if (tryOnClosetPersonDropZone) {
+      tryOnClosetPersonDropZone.hidden = false;
+    }
+    if (tryOnClosetPersonChangeButton) {
+      tryOnClosetPersonChangeButton.hidden = true;
+    }
     if (closetPhotoForTryOn) {
       tryOnClosetPersonObjectUrl = URL.createObjectURL(closetPhotoForTryOn);
       if (tryOnClosetPersonPreview) {
@@ -6133,39 +6226,10 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     if (
       tryOnGarmentTooltip &&
       !tryOnGarmentTooltip.hidden &&
-      !target?.closest(
-        ".try-on-product-row, [data-try-on-recommendations-outfits] .catalog-product-link",
-      )
+      !target?.closest(".try-on-product-row")
     ) {
       hideTryOnGarmentTooltip();
     }
-  });
-
-  tryOnRecommendationCards.forEach(card => {
-    card.querySelectorAll(".catalog-product-link").forEach(imageLink => {
-      const image = imageLink.querySelector(".catalog-image");
-      const productCard = imageLink.closest(".catalog-item");
-      const title = productCard?.querySelector(".catalog-item-info h3")
-        ?.textContent.trim();
-      if (!image || !title) return;
-
-      imageLink.dataset.imageUrl = image.currentSrc || image.src;
-      imageLink.dataset.title = title;
-      imageLink.setAttribute("aria-describedby", "vton-garment-tooltip");
-      imageLink.addEventListener("pointerenter", event => {
-        showTryOnGarmentTooltip(imageLink, event.clientX, event.clientY);
-      });
-      imageLink.addEventListener("pointermove", event => {
-        showTryOnGarmentTooltip(imageLink, event.clientX, event.clientY);
-      });
-      imageLink.addEventListener("pointerleave", hideTryOnGarmentTooltip);
-      imageLink.addEventListener("focus", () => {
-        const bounds = imageLink.getBoundingClientRect();
-        showTryOnGarmentTooltip(imageLink, bounds.right, bounds.top);
-      });
-      imageLink.addEventListener("blur", hideTryOnGarmentTooltip);
-      imageLink.addEventListener("click", hideTryOnGarmentTooltip);
-    });
   });
 
   const renderTryOnProductOptions = (catalogProducts, emptyMessage) => {
@@ -6565,7 +6629,7 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     tryOnClosetOutfitForm?.reset();
     setClosetOutfitGarmentSelection([]);
     if (tryOnClosetOutfitTitle) {
-      tryOnClosetOutfitTitle.textContent = "Crear conjunto";
+      tryOnClosetOutfitTitle.textContent = "Seleccionar prendas";
     }
     if (tryOnClosetOutfitSaveButton) {
       tryOnClosetOutfitSaveButton.textContent = "Guardar conjunto";
@@ -6573,7 +6637,10 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     updateSavedOutfitFolderOptions();
     if (tryOnClosetOutfitStatus) tryOnClosetOutfitStatus.textContent = "";
     tryOnClosetOutfitDialog?.showModal();
-    tryOnClosetOutfitName?.focus();
+    (
+      tryOnClosetOutfitGarments?.querySelector(".closet-outfit-garment-option")
+      || tryOnClosetOutfitName
+    )?.focus();
   });
   tryOnPanel?.querySelector("[data-vton-closet-outfit-close]")
     ?.addEventListener("click", () => tryOnClosetOutfitDialog?.close());
@@ -6705,6 +6772,19 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
     updateTryOnSaveOutfitButton();
     tryOnResult.hidden = true;
+  });
+  tryOnStoreProductsOpenButton?.addEventListener("click", () => {
+    tryOnStoreProductsDialog?.showModal();
+  });
+  tryOnStoreProductsDialog
+    ?.querySelectorAll("[data-vton-store-products-close]")
+    .forEach(button => {
+      button.addEventListener("click", () => tryOnStoreProductsDialog.close());
+    });
+  tryOnStoreProductsDialog?.addEventListener("click", event => {
+    if (event.target === tryOnStoreProductsDialog) {
+      tryOnStoreProductsDialog.close();
+    }
   });
 
   const initializeTryOnPage = () => {
@@ -7532,6 +7612,17 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     }
     syncTryOnPhoto();
   });
+  tryOnClosetPersonChangeButton?.addEventListener("click", () => {
+    closetPersonPhotoOverrideActive = true;
+    closetPersonPhotoOverride = null;
+    if (tryOnCustomResult) tryOnCustomResult.hidden = true;
+    if (tryOnCustomResultImage) tryOnCustomResultImage.removeAttribute("src");
+    syncTryOnPhoto();
+    tryOnClosetPersonDropZone?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  });
   const handleCustomGarmentDragOver = event => {
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
@@ -7766,14 +7857,10 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     const selectedGarments = selectedClosetOutfitGarmentIds()
       .map(id => savedClosetGarments.find(garment => garment.id === id))
       .filter(Boolean);
-    if (
-      selectedGarments.length !== 2
-      || !selectedGarments.some(garment => garment.category === "upper_body")
-      || !selectedGarments.some(garment => garment.category === "lower_body")
-    ) {
+    if (!canTryClosetGarments(selectedGarments)) {
       if (tryOnClosetOutfitStatus) {
         tryOnClosetOutfitStatus.textContent =
-          "Selecciona exactamente una prenda superior y una inferior para probarlas juntas.";
+          "Selecciona una prenda o una superior y una inferior para probarlas juntas.";
       }
       return;
     }
@@ -9014,15 +9101,17 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
     savedCalcePhotosLoadPromise = trackedRequest;
     return trackedRequest;
   };
-  profileSavedProfilesButton?.addEventListener("click", async () => {
-    profileMenu?.removeAttribute("open");
-    savedCalceProfilesList?.replaceChildren();
-    if (savedCalceProfilesStatus) {
-      savedCalceProfilesStatus.textContent = "Cargando tus perfiles guardados…";
-    }
-    savedCalceProfilesDialog?.showModal();
-    await loadSavedCalcePhotos();
-    renderSavedCalceProfiles();
+  profileSavedProfilesButtons.forEach(button => {
+    button.addEventListener("click", async () => {
+      profileMenu?.removeAttribute("open");
+      savedCalceProfilesList?.replaceChildren();
+      if (savedCalceProfilesStatus) {
+        savedCalceProfilesStatus.textContent = "Cargando tus perfiles guardados…";
+      }
+      savedCalceProfilesDialog?.showModal();
+      await loadSavedCalcePhotos();
+      renderSavedCalceProfiles();
+    });
   });
   savedCalceProfilesCloseButton?.addEventListener("click", () => {
     savedCalceProfilesDialog?.close();
@@ -9542,6 +9631,10 @@ document.querySelectorAll("[data-garment-catalog]").forEach(catalog => {
   });
   removePhotoButton?.addEventListener("click", removeSelectedPhoto);
   tryOnRemovePhotoButton?.addEventListener("click", dismissTryOnPhoto);
+  tryOnChangePhotoButton?.addEventListener("click", () => {
+    dismissTryOnPhoto();
+    tryOnPersonPanel?.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
   cameraButton?.addEventListener("click", async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
       setStatus("La cámara requiere un navegador compatible y una conexión segura (HTTPS o localhost). Puedes elegir una foto del dispositivo.");
