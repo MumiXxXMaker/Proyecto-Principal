@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/assets/calce-isotipo.png">
   <link rel="apple-touch-icon" href="/assets/calce-app-192.png">
-  <link rel="stylesheet" href="/styles.css?v=mobile-app-ux-18">
+  <link rel="stylesheet" href="/styles.css?v=mobile-app-ux-21">
 </head>
 <body>
   <header><div class="wrap nav">
@@ -30,6 +30,14 @@
       <a id="info-link" href="{info_tab_url}"{info_link_current}>Info</a>
     </nav>
     <div class="nav-actions">
+      <a class="android-app-download-nav"
+        href="https://github.com/MumiXxXMaker/Proyecto-Principal/releases/latest/download/CalceWardrobe.apk"
+        aria-label="Descargar la aplicación para Android" title="Descargar APK para Android">
+        <svg class="android-app-download-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+          <path d="M12 3v11m-4-4 4 4 4-4M5 17v3h14v-3" />
+        </svg>
+        <span class="android-app-download-label">Descargar app</span>
+      </a>
       <a class="cart-link" href="{cart_tab_url}"{cart_link_current} hidden
         aria-label="Carrito de compras" title="Carrito de compras">
         <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
@@ -66,10 +74,6 @@
           <button type="button" data-supabase-sign-out hidden>Cerrar sesión</button>
         </div>
       </details>
-      <a class="android-app-download-nav"
-        href="https://github.com/MumiXxXMaker/Proyecto-Principal/releases/latest/download/CalceWardrobe.apk"
-        aria-label="Descargar la aplicación para Android">
-        Descargar app</a>
     </div>
   </div></header>
   <p class="visually-hidden" data-cart-status role="status" aria-live="polite"></p>

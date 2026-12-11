@@ -180,10 +180,26 @@ class DeploymentTests(unittest.TestCase):
             (assets / "standard_sizes.json").read_text(encoding="utf-8")
         )
 
+        self.assertTrue((assets / "fonts" / "montserrat-variable.ttf").is_file())
+        self.assertTrue((assets / "fonts" / "OFL-Montserrat.txt").is_file())
+        self.assertTrue((assets / "images" / "calce-isotipo.png").is_file())
+        self.assertIn("fonts/montserrat-variable.ttf", main_activity)
+        self.assertIn("Tu estilo, tu calce, tu manera de elegir.", main_activity)
+        self.assertIn(
+            '"Home", "Catálogo", "Tu Calce", "Probador", "Cuenta", "Info"',
+            main_activity,
+        )
         self.assertNotIn("WebView", main_activity)
         self.assertNotIn("android.webkit", main_activity)
         self.assertNotIn("android:autoVerify", manifest)
         self.assertNotIn("calcewardrobe1.onrender.com/?", main_activity)
+        self.assertIn("android.permission.ACCESS_NETWORK_STATE", manifest)
+        self.assertIn("registerDefaultNetworkCallback", main_activity)
+        self.assertIn("NET_CAPABILITY_VALIDATED", main_activity)
+        self.assertIn(
+            "No hay conexión a internet. Conéctate a internet para continuar.",
+            main_activity,
+        )
         self.assertIn("/api/mobile/v1/config", native_api)
         self.assertGreater(len(womenswear["products"]), 10000)
         self.assertGreater(len(size_ranges), 0)
