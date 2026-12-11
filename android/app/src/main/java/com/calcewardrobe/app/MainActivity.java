@@ -5,7 +5,9 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -13,6 +15,7 @@ import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
 import android.widget.ArrayAdapter;
@@ -182,6 +185,35 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(64)
         ));
+        if (Build.VERSION.SDK_INT >= 35) {
+            shell.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets safeInsets = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                );
+                header.setPadding(
+                        dp(20) + safeInsets.left,
+                        dp(14) + safeInsets.top,
+                        dp(20) + safeInsets.right,
+                        dp(12)
+                );
+                content.setPadding(
+                        dp(18) + safeInsets.left,
+                        dp(18),
+                        dp(18) + safeInsets.right,
+                        dp(24)
+                );
+                navigation.setPadding(
+                        safeInsets.left,
+                        0,
+                        safeInsets.right,
+                        safeInsets.bottom
+                );
+                ViewGroup.LayoutParams navigationParams = navigation.getLayoutParams();
+                navigationParams.height = dp(64) + safeInsets.bottom;
+                navigation.setLayoutParams(navigationParams);
+                return insets;
+            });
+        }
         setContentView(shell);
     }
 
