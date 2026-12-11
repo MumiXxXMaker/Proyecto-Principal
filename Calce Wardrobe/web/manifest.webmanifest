@@ -1,0 +1,31 @@
+{
+  "name": "Calce Wardrobe",
+  "short_name": "Calce",
+  "description": "Explora prendas, recomendaciones de calce y tu probador virtual.",
+  "lang": "es",
+  "start_url": "/?view=storefront",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f8fc",
+  "theme_color": "#f4f8fc",
+  "icons": [
+    {
+      "src": "/assets/calce-app-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/calce-app-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/calce-app-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
