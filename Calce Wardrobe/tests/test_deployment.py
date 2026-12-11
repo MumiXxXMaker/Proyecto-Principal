@@ -129,7 +129,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("time.sleep(poll_interval)", server_script)
 
     def test_versioned_frontend_assets_use_immutable_cache_headers(self):
-        for asset in ("styles.css", "app.js"):
+        for asset in ("styles.css", "app.js", "connectivity.js"):
             with self.subTest(asset=asset):
                 response = _FakeContentRequestHandler("gzip")
                 response.path = f"/{asset}?v=test"
@@ -145,6 +145,134 @@ class DeploymentTests(unittest.TestCase):
                     response.response_headers["Content-Encoding"],
                     "gzip",
                 )
+
+    def test_android_download_links_to_standalone_github_release(self):
+        page = renderizar_pagina({})
+        release_url = (
+            "https://github.com/MumiXxXMaker/Proyecto-Principal/releases/latest/"
+            "download/CalceWardrobe.apk"
+        )
+
+        self.assertEqual(page.count(release_url), 2)
+        self.assertNotIn("/downloads/CalceWardrobe.apk", page)
+
+    def test_android_app_is_native_and_bundles_its_catalog_data(self):
+        repository = Path(__file__).resolve().parents[2]
+        android_source = repository / "android" / "app" / "src" / "main"
+        manifest = (android_source / "AndroidManifest.xml").read_text(
+            encoding="utf-8"
+        )
+        main_activity = (
+            android_source / "java" / "com" / "calcewardrobe" / "app"
+            / "MainActivity.java"
+        ).read_text(encoding="utf-8")
+        native_api = (
+            android_source / "java" / "com" / "calcewardrobe" / "app"
+            / "NativeApi.java"
+        ).read_text(encoding="utf-8")
+        assets = android_source / "assets"
+        womenswear = json.loads(
+            gzip.decompress(
+                (assets / "catalog_womenswear.json.gz").read_bytes()
+            ).decode("utf-8")
+        )
+        size_ranges = json.loads(
+            (assets / "standard_sizes.json").read_text(encoding="utf-8")
+        )
+
+        self.assertTrue((assets / "fonts" / "montserrat-variable.ttf").is_file())
+        self.assertTrue((assets / "fonts" / "OFL-Montserrat.txt").is_file())
+        self.assertTrue((assets / "images" / "calce-isotipo.png").is_file())
+        self.assertIn("fonts/montserrat-variable.ttf", main_activity)
+        self.assertIn("Tu estilo, tu calce, tu manera de elegir.", main_activity)
+        self.assertIn(
+            '"Home", "Catálogo", "Tu Calce", "Probador", "Cuenta", "Info"',
+            main_activity,
+        )
+        self.assertNotIn("WebView", main_activity)
+        self.assertNotIn("android.webkit", main_activity)
+        self.assertNotIn("android:autoVerify", manifest)
+        self.assertNotIn("calcewardrobe1.onrender.com/?", main_activity)
+        self.assertIn("android.permission.ACCESS_NETWORK_STATE", manifest)
+        self.assertIn("registerDefaultNetworkCallback", main_activity)
+        self.assertIn("NET_CAPABILITY_VALIDATED", main_activity)
+        self.assertIn(
+            "No hay conexión a internet. Conéctate a internet para continuar.",
+            main_activity,
+        )
+        self.assertIn("/api/mobile/v1/config", native_api)
+        self.assertGreater(len(womenswear["products"]), 10000)
+        self.assertGreater(len(size_ranges), 0)
+
+    def test_android_release_workflow_does_not_publish_apk_with_website(self):
+        repository = Path(__file__).resolve().parents[2]
+        workflow = (
+            repository / ".github" / "workflows" / "build-android-apk.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("releases", workflow)
+        self.assertIn("paths:", workflow)
+        self.assertIn("- android/**", workflow)
+        self.assertIn("gh release create", workflow)
+        self.assertIn("RUNNER_TEMP/CalceWardrobe.apk", workflow)
+        self.assertNotIn("Calce Wardrobe/web/downloads", workflow)
+        self.assertFalse(
+            (repository / "Calce Wardrobe" / "web" / "downloads"
+             / "CalceWardrobe.apk").exists()
+        )
+
+    def test_android_assets_and_download_routes_use_expected_content_types(self):
+        for path, content_type in (
+            ("/manifest.webmanifest", "application/manifest+json; charset=utf-8"),
+            ("/sw.js", "text/javascript; charset=utf-8"),
+            ("/offline.html", "text/html; charset=utf-8"),
+        ):
+            with self.subTest(path=path):
+                response = _FakeContentRequestHandler("")
+                response.path = path
+                MedidasRequestHandler.do_GET(response)
+                self.assertEqual(response.response_status, 200)
+                self.assertEqual(
+                    response.response_headers["Content-Type"],
+                    content_type,
+                )
+                if path in {"/sw.js", "/manifest.webmanifest"}:
+                    self.assertEqual(
+                        response.response_headers["Cache-Control"],
+                        "no-cache",
+                    )
+
+        response = _FakeContentRequestHandler("")
+        response.path = "/downloads/CalceWardrobe.apk"
+        MedidasRequestHandler.do_GET(response)
+        self.assertEqual(response.response_status, 302)
+        self.assertEqual(
+            response.response_headers["Location"],
+            "https://github.com/MumiXxXMaker/Proyecto-Principal/releases/latest/"
+            "download/CalceWardrobe.apk",
+        )
+        self.assertNotIn("Content-Type", response.response_headers)
+
+    def test_service_worker_only_caches_the_static_offline_fallback(self):
+        project = Path(__file__).resolve().parents[1]
+        service_worker = (project / "web" / "sw.js").read_text(
+            encoding="utf-8"
+        )
+        offline_page = (project / "web" / "offline.html").read_text(
+            encoding="utf-8"
+        )
+        app_page = renderizar_pagina({})
+        self.assertIn('cache.add("/offline.html")', service_worker)
+        self.assertNotIn("cache.put(", service_worker)
+        self.assertNotIn("cache.addAll(", service_worker)
+        self.assertIn("<h1>No hay conexión a internet</h1>", offline_page)
+        self.assertIn('<a href="/">Inténtelo de nuevo</a>', offline_page)
+        self.assertIn('data-connection-guard', app_page)
+        self.assertIn('data-connection-retry>Inténtelo de nuevo</button>', app_page)
+        self.assertIn(
+            '<script src="/connectivity.js?v=connection-guard-1" defer></script>',
+            app_page,
+        )
 
     def test_static_assets_reuse_gzip_and_skip_compressing_images(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -209,6 +337,33 @@ class DeploymentTests(unittest.TestCase):
             )
             self.assertNotIn("Content-Encoding", image_response.response_headers)
 
+    def test_responses_include_security_headers_and_render_hsts(self):
+        response = _FakeContentRequestHandler("")
+        with patch("web.servidor.IS_RENDER", True):
+            MedidasRequestHandler._send_content(
+                response,
+                b"ok",
+                "text/plain; charset=utf-8",
+            )
+
+        self.assertEqual(
+            response.response_headers["X-Content-Type-Options"],
+            "nosniff",
+        )
+        self.assertEqual(response.response_headers["X-Frame-Options"], "DENY")
+        self.assertEqual(
+            response.response_headers["Referrer-Policy"],
+            "strict-origin-when-cross-origin",
+        )
+        self.assertEqual(
+            response.response_headers["Strict-Transport-Security"],
+            "max-age=31536000",
+        )
+        self.assertIn(
+            "frame-ancestors 'none'",
+            response.response_headers["Content-Security-Policy"],
+        )
+
     def test_private_image_upload_normalizes_images_and_restricts_user_paths(self):
         source = BytesIO()
         Image.new("RGBA", (2300, 1600), (20, 40, 60, 120)).save(
@@ -250,7 +405,7 @@ class DeploymentTests(unittest.TestCase):
 
     def test_supabase_cdn_version_matches_the_npm_lockfile(self):
         project = Path(__file__).resolve().parents[2]
-        app_script = (project / "Calce y Matices Integrado" / "web" / "app.js")
+        app_script = (project / "Calce Wardrobe" / "web" / "app.js")
         package_lock = json.loads(
             (project / "package-lock.json").read_text(encoding="utf-8")
         )
@@ -273,9 +428,27 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("data-supabase-resend-email-confirmation", page)
         self.assertNotIn("supabase-email-otp-code", page)
         self.assertIn("detectSessionInUrl: true", app_script)
+        self.assertIn('key.endsWith(authCodeVerifierSuffix)', app_script)
+        self.assertIn("authCodeVerifierLifetimeMs = 24 * 60 * 60 * 1000", app_script)
+        self.assertIn("window.localStorage.setItem(key, value)", app_script)
+        self.assertIn("window.location.assign(authReturnUrl)", app_script)
         self.assertNotIn("supabaseClient.auth.verifyOtp({", app_script)
         self.assertIn('type: "signup"', app_script)
         self.assertIn("supabaseClient.auth.resend({", app_script)
+
+    def test_hcaptcha_site_key_is_escaped_and_csp_allows_widget(self):
+        with patch("web.servidor.SUPABASE_CAPTCHA_SITE_KEY", 'site-key" onload="bad'):
+            page = renderizar_pagina({"view": "account"})
+        response = _FakeContentRequestHandler("")
+        response._send_content("", "text/html; charset=utf-8")
+        self.assertIn(
+            'name="supabase-captcha-site-key" content="site-key&quot; onload=&quot;bad"',
+            page,
+        )
+        self.assertIn('data-supabase-captcha hidden', page)
+        csp = response.response_headers["Content-Security-Policy"]
+        self.assertIn("https://*.hcaptcha.com", csp)
+        self.assertIn("frame-src", csp)
 
     def test_signup_returns_to_sign_in_after_sending_confirmation_link(self):
         project = Path(__file__).resolve().parents[1]
@@ -287,7 +460,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('else if (!data.session)', signup_handler)
         self.assertIn('setAuthMode("sign-in");', signup_handler)
         self.assertIn("Cuenta creada. Confirma tu correo", signup_handler)
-        self.assertIn("después podrás iniciar sesión.", signup_handler)
+        self.assertIn("iniciarás sesión automáticamente.", signup_handler)
         self.assertNotIn("showEmailConfirmationPrompt(values.email)", signup_handler)
 
     def test_existing_email_signup_does_not_show_confirmation_success(self):
@@ -392,6 +565,24 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertEqual(response.read(), b"ok")
 
+    def test_native_app_config_exposes_only_public_supabase_settings(self):
+        server = self.start_server()
+
+        with patch("web.servidor.SUPABASE_URL", "https://supabase.example"), \
+                patch("web.servidor.SUPABASE_PUBLISHABLE_KEY", "publishable-key"), \
+                patch("web.servidor.SUPABASE_SERVICE_ROLE_KEY", "server-secret"):
+            with urlopen(
+                f"http://127.0.0.1:{server.server_port}/api/mobile/v1/config"
+            ) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+
+        self.assertEqual(payload, {
+            "api_version": 1,
+            "supabase_url": "https://supabase.example",
+            "supabase_publishable_key": "publishable-key",
+        })
+        self.assertNotIn("server-secret", json.dumps(payload))
+
     def test_saved_outfits_filter_by_folder_without_occasion_or_weather_fields(self):
         page = renderizar_pagina({"view": "try-on"})
         folder_filter = page.split(
@@ -458,6 +649,20 @@ class DeploymentTests(unittest.TestCase):
             styles,
         )
 
+    def test_web_app_is_not_embedded_in_the_native_android_app(self):
+        page = renderizar_pagina({"view": "try-on"})
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("data-vton-saved-calce-description", page)
+        self.assertIn(
+            "Selecciona un perfil para usar su foto, medidas y paleta en el Probador.",
+            page,
+        )
+        self.assertNotIn("isAndroidApp", app_script)
+        self.assertNotIn("calce-android-app", app_script)
+
     def test_saved_garment_plus_replaces_selection_in_same_category(self):
         app_script = (
             Path(__file__).resolve().parents[1] / "web" / "app.js"
@@ -488,12 +693,50 @@ class DeploymentTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn('data-vton-custom-garment-save disabled', closet)
+        self.assertIn(
+            'class="matices-upload-box try-on-photo-picker '
+            'try-on-custom-garment-save" type="button" '
+            'data-vton-custom-garment-save disabled',
+            closet,
+        )
+        self.assertIn(
+            '.try-on-photo-actions[data-vton-custom-garment-actions] '
+            '.try-on-photo-picker[for="vton-custom-garment-camera"],\n'
+            '.try-on-photo-actions[data-vton-custom-garment-actions] '
+            '.try-on-photo-picker[for="vton-custom-garment-gallery"] '
+            '{ border: 1px solid var(--green-deep); '
+            'color: #fff; background: var(--green-deep); }',
+            style_sheet,
+        )
+        self.assertIn(
+            '.try-on-custom-garment-save {\n'
+            '  width: 100%;\n'
+            '  border: 1px solid var(--accent-dark);\n'
+            '  color: #fff;\n'
+            '  background: var(--accent-dark);\n'
+            '  font-family: inherit;\n'
+            '}',
+            style_sheet,
+        )
         self.assertIn('data-vton-custom-garment-drop-zone', closet)
         self.assertIn("arrastra una imagen aquí", closet)
         self.assertIn("data-vton-saved-calce-photos-select", page)
         self.assertIn("data-vton-saved-calce-photos-status", page)
         self.assertIn('data-vton-saved-garments="upper_body"', closet)
         self.assertIn('data-vton-saved-garments="lower_body"', closet)
+        self.assertIn(
+            '<ul class="closet-garment-legend" '
+            'aria-label="Significado de los símbolos">',
+            closet,
+        )
+        for symbol, meaning in (
+            ("↻", "Probar la prenda"),
+            ("+", "Seleccionar para un conjunto"),
+            ("✓", "Prenda seleccionada; tocar para quitarla"),
+            ("-", "Retirar de Mis Prendas"),
+        ):
+            self.assertIn(f">{symbol}</span>", closet)
+            self.assertIn(meaning, closet)
         self.assertIn(
             'selectButton.dataset.vtonClosetGarmentSelect = "";',
             app_script,
@@ -532,6 +775,7 @@ class DeploymentTests(unittest.TestCase):
             '.closet-garment-card .closet-garment-select[aria-pressed="true"]',
             style_sheet,
         )
+        self.assertIn(".closet-garment-legend {", style_sheet)
         self.assertIn(
             ".closet-garment-select:hover .closet-garment-image-tooltip",
             style_sheet,
@@ -566,6 +810,10 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('data-vton-closet-outfit-options="lower_body"', closet)
         self.assertIn('data-vton-closet-outfit-options="dresses"', closet)
         self.assertIn('data-vton-closet-outfit-dialog', closet)
+        self.assertIn(
+            '<h2 id="closet-outfit-builder-title">Seleccionar prendas</h2>',
+            closet,
+        )
         self.assertIn('data-vton-closet-outfit-close', closet)
         self.assertIn('data-vton-closet-outfit-cancel', closet)
         self.assertIn(
@@ -667,7 +915,7 @@ class DeploymentTests(unittest.TestCase):
         )
         create_outfit_button = closet.index(
             'data-vton-closet-outfit-open aria-haspopup="dialog" '
-            'aria-controls="vton-closet-outfit-dialog">Crear conjunto</button>'
+            'aria-controls="vton-closet-outfit-dialog">Seleccionar prendas</button>'
         )
         self.assertLess(try_button, create_outfit_button)
         self.assertLess(create_outfit_button, saved_outfits_button)
@@ -695,6 +943,31 @@ class DeploymentTests(unittest.TestCase):
         )
         self.assertIn("tryOnClosetOutfitDialog?.showModal();", app_script)
 
+    def test_closet_selection_popup_can_try_one_garment_or_a_top_bottom_pair(self):
+        page = renderizar_pagina({"view": "try-on"})
+        closet = page.split('data-try-on-tab-panel="closet"', 1)[1]
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        try_button_handler = app_script.split(
+            'tryOnClosetOutfitTryOnButton?.addEventListener("click", () => {',
+            1,
+        )[1].split(
+            'tryOnGenerateButton?.addEventListener("click", async () => {',
+            1,
+        )[0]
+
+        self.assertIn(
+            'data-vton-closet-outfit-try-on disabled>Probar selección</button>',
+            closet,
+        )
+        self.assertIn(
+            "const canTryClosetGarments = garments => garments.length === 1",
+            app_script,
+        )
+        self.assertIn("if (!canTryClosetGarments(selectedGarments))", try_button_handler)
+        self.assertIn("runCustomGarmentTryOn(", try_button_handler)
+
     def test_selected_saved_upper_and_lower_garments_can_be_tried_together(self):
         page = renderizar_pagina({"view": "try-on"})
         app_script = (
@@ -708,8 +981,12 @@ class DeploymentTests(unittest.TestCase):
             1,
         )[0]
 
-        self.assertIn(
+        self.assertNotIn(
             "Usa + para seleccionar una prenda superior y una inferior",
+            page,
+        )
+        self.assertIn(
+            'data-vton-custom-status role="status" aria-live="polite"></p>',
             page,
         )
         self.assertIn("selectedClosetOutfitGarmentIds()", try_button_handler)
@@ -1033,10 +1310,25 @@ class DeploymentTests(unittest.TestCase):
         panel = _virtual_try_on_panel()
         self.assertIn('data-try-on-tab="store">Tienda</button>', panel)
         self.assertIn('data-try-on-tab="closet">Mis Prendas</button>', panel)
+        store_dialog_start = panel.index('id="vton-store-products-dialog"')
+        store_dialog_end = panel.index("</dialog>", store_dialog_start)
+        store_dialog = panel[store_dialog_start:store_dialog_end]
+        self.assertIn(
+            'data-vton-store-products-open aria-haspopup="dialog" '
+            'aria-controls="vton-store-products-dialog"',
+            panel,
+        )
+        self.assertIn('data-vton-store-products-count', panel)
+        self.assertIn('data-vton-store-products-dialog', store_dialog)
+        self.assertIn('data-vton-product-list aria-labelledby=', store_dialog)
+        self.assertIn('data-vton-store-products-close', store_dialog)
+        self.assertIn("prendas del catálogo que quieres probar", store_dialog)
         self.assertIn('data-try-on-tab-panel="store"', panel)
         self.assertIn('data-try-on-tab-panel="closet" hidden', panel)
         self.assertIn('<h2>Tu Foto</h2>', panel)
         self.assertIn('data-vton-photo-remove aria-label="Eliminar foto de Tu Foto"', panel)
+        self.assertIn('class="try-on-person" data-vton-person-panel', panel)
+        self.assertIn('data-vton-change-photo hidden>Cambiar foto', panel)
         self.assertNotIn('data-vton-return-home', panel)
         self.assertIn('data-vton-camera-open>Tomar foto</button>', panel)
         self.assertIn('data-vton-camera-panel hidden', panel)
@@ -1047,18 +1339,12 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("<span>Elegir foto</span>", panel)
         self.assertIn('id="try-on-result-title">Resultado Probador</h2>', panel)
         self.assertIn('class="try-on-result-placeholder"', panel)
-        self.assertIn('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>', panel)
+        self.assertNotIn("Recomendaciones", panel)
+        self.assertNotIn("data-try-on-recommendations", panel)
         self.assertLess(
             panel.index('id="try-on-result-title">Resultado Probador</h2>'),
             panel.index('data-vton-result-frame'),
         )
-        self.assertLess(
-            panel.index('data-vton-result-frame'),
-            panel.index('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>'),
-        )
-        self.assertIn('data-try-on-recommendations-outfits', panel)
-        self.assertIn('data-try-on-recommendations-previous', panel)
-        self.assertIn('data-try-on-recommendations-next', panel)
 
         self.assertLess(
             panel.index("data-vton-person-preview"),
@@ -1071,14 +1357,6 @@ class DeploymentTests(unittest.TestCase):
         self.assertLess(
             panel.index("data-vton-product-list"),
             panel.index("data-vton-generate"),
-        )
-        self.assertLess(
-            panel.index("data-vton-generate"),
-            panel.index('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>'),
-        )
-        self.assertLess(
-            panel.index("data-vton-status"),
-            panel.index('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>'),
         )
         self.assertNotIn("Prendas a probar", panel)
         self.assertNotIn("data-vton-garment-list", panel)
@@ -1096,12 +1374,45 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('data-vton-custom-garment-category', panel)
         self.assertIn('data-vton-custom-generate disabled', panel)
         self.assertIn("Try on Clothes Pro", panel)
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            'tryOnStoreProductsOpenButton?.addEventListener("click"',
+            app_script,
+        )
+        self.assertIn("tryOnStoreProductsDialog?.showModal();", app_script)
+        self.assertIn("updateTryOnStoreProductsCount();", app_script)
         self.assertIn('data-vton-closet-person-preview', panel)
         self.assertIn('data-vton-closet-person-remove', panel)
         self.assertIn('data-vton-closet-person-drop-zone', panel)
+        self.assertIn(
+            'data-vton-closet-person-change hidden>Cambiar foto</button>',
+            panel,
+        )
         self.assertIn('data-vton-closet-person-camera', panel)
         self.assertIn('data-vton-closet-person-gallery', panel)
         self.assertIn('data-vton-closet-person-actions', panel)
+        self.assertIn(
+            "tryOnClosetPersonDropZone.hidden = false;",
+            app_script,
+        )
+        self.assertIn(
+            "tryOnClosetPersonChangeButton.hidden = true;",
+            app_script,
+        )
+        self.assertIn(
+            'tryOnClosetPersonChangeButton?.addEventListener("click", () => {',
+            app_script,
+        )
+        self.assertIn(
+            'tryOnSavedCalcePhotosSelect?.addEventListener("change", () => {',
+            app_script,
+        )
+        self.assertIn(
+            "showSelectedPhoto(file, true, false, true);",
+            app_script,
+        )
         self.assertIn("o arrastra una foto aquí", panel)
         self.assertIn(
             'alt="Foto personal seleccionada para Mis Prendas"',
@@ -1132,6 +1443,16 @@ class DeploymentTests(unittest.TestCase):
             styles,
         )
         self.assertIn(
+            ".try-on-layout--person-hidden { grid-template-columns: minmax(0, 1fr); }",
+            styles,
+        )
+        self.assertIn(".try-on-person[hidden] { display: none; }", styles)
+        self.assertIn(
+            ".try-on-closet-person-photo[hidden],\n"
+            ".try-on-closet-person-change[hidden] { display: none; }",
+            styles,
+        )
+        self.assertIn(
             ".try-on-closet-person-photo > [data-vton-closet-person-preview] "
             "{ height: clamp(240px, 32vw, 340px);",
             styles,
@@ -1155,17 +1476,19 @@ class DeploymentTests(unittest.TestCase):
             app_script,
         )
 
-    def test_try_on_recommendations_show_fit_comparison_against_user_measurements(self):
+    def test_try_on_panel_omits_recommendations(self):
         page = renderizar_pagina({
             "view": "try-on",
             "waist": "72",
             "hip": "98",
             "preference": "regular",
         })
+        try_on_panel = page.split(
+            '<section id="try-on-panel"', 1
+        )[1].split('<section id="profile-panel"', 1)[0]
 
-        self.assertIn("recommendation-fit-summary", page)
-        self.assertIn("Comparación referencial con tus medidas:", page)
-        self.assertIn("holgura", page)
+        self.assertNotIn("Recomendaciones", try_on_panel)
+        self.assertNotIn("data-try-on-recommendations", try_on_panel)
 
     def test_upper_body_reference_is_cropped_from_person_photo(self):
         crop = _upper_body_reference_image(_jpeg_fixture(300, 400))
