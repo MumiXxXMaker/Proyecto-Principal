@@ -1376,7 +1376,14 @@ class ExcelCatalogTests(unittest.TestCase):
         ]
 
         self.assertEqual(
-            ["Home", "Catálogo", "Tu Calce", "Probador", "Cuenta", "Info"],
+            [
+                "Home",
+                "Catálogo",
+                "Tu Calce",
+                "Probador",
+                "Cuenta",
+                "Info",
+            ],
             labels,
         )
         self.assertIn('href="/?view=storefront" aria-current="page"', home_navigation)
@@ -1384,6 +1391,24 @@ class ExcelCatalogTests(unittest.TestCase):
         self.assertIn('href="/?view=home"', home_navigation)
         self.assertIn('href="/?view=try-on"', home_navigation)
         self.assertIn('href="/?view=info"', home_navigation)
+        self.assertNotIn("Descargar", home_navigation)
+        header_actions = home_page.split('<div class="nav-actions">', 1)[1].split(
+            "</div>", 1
+        )[0]
+        self.assertLess(
+            header_actions.index('class="android-app-download-nav"'),
+            header_actions.index('class="cart-link"'),
+        )
+        self.assertIn(
+            'href="https://github.com/MumiXxXMaker/Proyecto-Principal/'
+            'releases/latest/download/CalceWardrobe.apk"',
+            header_actions,
+        )
+        self.assertIn('aria-label="Descargar la aplicación para Android"', header_actions)
+        self.assertIn(
+            '<span class="android-app-download-label">Descargar app</span>',
+            header_actions,
+        )
         self.assertIn(
             'href="/?view=profile" aria-current="page"',
             profile_navigation,
@@ -2444,7 +2469,6 @@ class ExcelCatalogTests(unittest.TestCase):
         )
         self.assertRegex(
             mobile_styles,
-            r"\.android-app-download-nav,\s*"
             r"#storefront-panel > \.android-app-download\s*\{\s*display: none;\s*\}",
         )
         self.assertNotIn("#storefront-panel .storefront-how-to", mobile_styles)
