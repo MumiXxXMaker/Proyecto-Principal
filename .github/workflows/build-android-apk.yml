@@ -1,0 +1,89 @@
+name: Build and release Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - deploy/calce-matices-publica
+    paths:
+      - android/**
+      - .github/workflows/build-android-apk.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/deploy/calce-matices-publica'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK platform
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+
+          signing_dir="$RUNNER_TEMP/calcewardrobe-signing"
+          mkdir -p "$signing_dir"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$signing_dir/release.jks"
+          keytool -list -keystore "$signing_dir/release.jks" \
+            -alias "$ANDROID_KEY_ALIAS" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null
+          echo "ANDROID_KEYSTORE_PATH=$signing_dir/release.jks" >> "$GITHUB_ENV"
+          echo "ANDROID_VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "ANDROID_VERSION_NAME=1.0.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./android/gradlew --no-daemon -p android :app:clean :app:assembleRelease
+      - name: Publish APK as a GitHub Release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="android-v1.0.${GITHUB_RUN_NUMBER}-attempt-${GITHUB_RUN_ATTEMPT}"
+          apk_path="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk_path"
+          download_apk_path="$RUNNER_TEMP/CalceWardrobe.apk"
+          cp "$apk_path" "$download_apk_path"
+          gh release create "$tag" "$download_apk_path" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Calce Wardrobe Android 1.0.${GITHUB_RUN_NUMBER}" \
+            --notes "APK nativo de Calce Wardrobe. La interfaz Android y los datos del catálogo se incluyen en el paquete; los servicios de cuenta y probador virtual requieren conexión." \
+            --latest
+          echo "Published release $tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK download: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/CalceWardrobe.apk" \
+            >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CalceWardrobe-Android-${{ github.run_number }}
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
