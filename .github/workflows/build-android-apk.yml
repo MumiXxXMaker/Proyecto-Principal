@@ -72,7 +72,9 @@ jobs:
           tag="android-v1.0.${GITHUB_RUN_NUMBER}-attempt-${GITHUB_RUN_ATTEMPT}"
           apk_path="android/app/build/outputs/apk/release/app-release.apk"
           test -s "$apk_path"
-          gh release create "$tag" "$apk_path" \
+          download_apk_path="$RUNNER_TEMP/CalceWardrobe.apk"
+          cp "$apk_path" "$download_apk_path"
+          gh release create "$tag" "$download_apk_path" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Calce Wardrobe Android 1.0.${GITHUB_RUN_NUMBER}" \
             --notes "APK nativo de Calce Wardrobe. La interfaz Android y los datos del catálogo se incluyen en el paquete; los servicios de cuenta y probador virtual requieren conexión." \
