@@ -1,6 +1,6 @@
 "use strict";
 
-const OFFLINE_CACHE = "calce-offline-v1";
+const OFFLINE_CACHE = "calce-offline-v2";
 
 self.addEventListener("install", event => {
   event.waitUntil(

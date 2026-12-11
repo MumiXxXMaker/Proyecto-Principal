@@ -129,7 +129,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("time.sleep(poll_interval)", server_script)
 
     def test_versioned_frontend_assets_use_immutable_cache_headers(self):
-        for asset in ("styles.css", "app.js"):
+        for asset in ("styles.css", "app.js", "connectivity.js"):
             with self.subTest(asset=asset):
                 response = _FakeContentRequestHandler("gzip")
                 response.path = f"/{asset}?v=test"
@@ -179,6 +179,21 @@ class DeploymentTests(unittest.TestCase):
             self.assertNotIn(
                 '<aside class="android-app-download" hidden',
                 page,
+            )
+            app_page = renderizar_pagina(
+                {"view": "storefront", "source": "android-app"}
+            )
+            self.assertRegex(
+                app_page,
+                r'<a class="android-app-download-nav"[^>]*hidden[^>]*>',
+            )
+            self.assertIn(
+                '<aside class="android-app-download" hidden',
+                app_page,
+            )
+            self.assertIn(
+                'href="/?view=storefront&amp;source=android-app"',
+                app_page,
             )
 
     def test_android_assets_and_download_routes_use_expected_content_types(self):
@@ -235,9 +250,21 @@ class DeploymentTests(unittest.TestCase):
         service_worker = (project / "web" / "sw.js").read_text(
             encoding="utf-8"
         )
+        offline_page = (project / "web" / "offline.html").read_text(
+            encoding="utf-8"
+        )
+        app_page = renderizar_pagina({})
         self.assertIn('cache.add("/offline.html")', service_worker)
         self.assertNotIn("cache.put(", service_worker)
         self.assertNotIn("cache.addAll(", service_worker)
+        self.assertIn("<h1>No hay conexión a internet</h1>", offline_page)
+        self.assertIn('<a href="/">Inténtelo de nuevo</a>', offline_page)
+        self.assertIn('data-connection-guard', app_page)
+        self.assertIn('data-connection-retry>Inténtelo de nuevo</button>', app_page)
+        self.assertIn(
+            '<script src="/connectivity.js?v=connection-guard-1" defer></script>',
+            app_page,
+        )
 
     def test_static_assets_reuse_gzip_and_skip_compressing_images(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -596,6 +623,55 @@ class DeploymentTests(unittest.TestCase):
             styles,
         )
 
+    def test_saved_calce_guidance_is_removed_only_in_android_app(self):
+        page = renderizar_pagina({"view": "try-on"})
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("data-vton-saved-calce-description", page)
+        self.assertIn(
+            "Selecciona un perfil para usar su foto, medidas y paleta en el Probador.",
+            page,
+        )
+        self.assertIn(
+            "if (isAndroidApp) tryOnSavedCalcePhotosDescription?.remove();",
+            app_script,
+        )
+        self.assertIn(
+            'isAndroidApp\n              ? ""\n              : "Selecciona un nombre para cargar la foto, las medidas y la paleta."',
+            app_script,
+        )
+
+    def test_android_app_disables_try_on_saved_calce_tooltip(self):
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "if (isAndroidApp && select === tryOnSavedCalcePhotosSelect)",
+            app_script,
+        )
+        self.assertIn(
+            "if (tryOnSavedCalcePhotoTooltip && !isAndroidApp)",
+            app_script,
+        )
+
+    def test_android_app_hides_my_closet_heading(self):
+        page = renderizar_pagina({"view": "try-on"})
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('data-vton-closet-heading', page)
+        self.assertIn("Tu guardarropa", page)
+        self.assertIn("<h2>Mis Prendas</h2>", page)
+        self.assertIn("Toma o elige una foto personal", page)
+        self.assertIn(
+            "if (isAndroidApp) tryOnClosetHeading?.remove();",
+            app_script,
+        )
+
     def test_saved_garment_plus_replaces_selection_in_same_category(self):
         app_script = (
             Path(__file__).resolve().parents[1] / "web" / "app.js"
@@ -626,6 +702,31 @@ class DeploymentTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn('data-vton-custom-garment-save disabled', closet)
+        self.assertIn(
+            'class="matices-upload-box try-on-photo-picker '
+            'try-on-custom-garment-save" type="button" '
+            'data-vton-custom-garment-save disabled',
+            closet,
+        )
+        self.assertIn(
+            '.try-on-photo-actions[data-vton-custom-garment-actions] '
+            '.try-on-photo-picker[for="vton-custom-garment-camera"],\n'
+            '.try-on-photo-actions[data-vton-custom-garment-actions] '
+            '.try-on-photo-picker[for="vton-custom-garment-gallery"] '
+            '{ border: 1px solid var(--green-deep); '
+            'color: #fff; background: var(--green-deep); }',
+            style_sheet,
+        )
+        self.assertIn(
+            '.try-on-custom-garment-save {\n'
+            '  width: 100%;\n'
+            '  border: 1px solid var(--accent-dark);\n'
+            '  color: #fff;\n'
+            '  background: var(--accent-dark);\n'
+            '  font-family: inherit;\n'
+            '}',
+            style_sheet,
+        )
         self.assertIn('data-vton-custom-garment-drop-zone', closet)
         self.assertIn("arrastra una imagen aquí", closet)
         self.assertIn("data-vton-saved-calce-photos-select", page)
@@ -718,6 +819,10 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('data-vton-closet-outfit-options="lower_body"', closet)
         self.assertIn('data-vton-closet-outfit-options="dresses"', closet)
         self.assertIn('data-vton-closet-outfit-dialog', closet)
+        self.assertIn(
+            '<h2 id="closet-outfit-builder-title">Seleccionar prendas</h2>',
+            closet,
+        )
         self.assertIn('data-vton-closet-outfit-close', closet)
         self.assertIn('data-vton-closet-outfit-cancel', closet)
         self.assertIn(
@@ -819,7 +924,7 @@ class DeploymentTests(unittest.TestCase):
         )
         create_outfit_button = closet.index(
             'data-vton-closet-outfit-open aria-haspopup="dialog" '
-            'aria-controls="vton-closet-outfit-dialog">Crear conjunto</button>'
+            'aria-controls="vton-closet-outfit-dialog">Seleccionar prendas</button>'
         )
         self.assertLess(try_button, create_outfit_button)
         self.assertLess(create_outfit_button, saved_outfits_button)
@@ -846,6 +951,31 @@ class DeploymentTests(unittest.TestCase):
             app_script,
         )
         self.assertIn("tryOnClosetOutfitDialog?.showModal();", app_script)
+
+    def test_closet_selection_popup_can_try_one_garment_or_a_top_bottom_pair(self):
+        page = renderizar_pagina({"view": "try-on"})
+        closet = page.split('data-try-on-tab-panel="closet"', 1)[1]
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        try_button_handler = app_script.split(
+            'tryOnClosetOutfitTryOnButton?.addEventListener("click", () => {',
+            1,
+        )[1].split(
+            'tryOnGenerateButton?.addEventListener("click", async () => {',
+            1,
+        )[0]
+
+        self.assertIn(
+            'data-vton-closet-outfit-try-on disabled>Probar selección</button>',
+            closet,
+        )
+        self.assertIn(
+            "const canTryClosetGarments = garments => garments.length === 1",
+            app_script,
+        )
+        self.assertIn("if (!canTryClosetGarments(selectedGarments))", try_button_handler)
+        self.assertIn("runCustomGarmentTryOn(", try_button_handler)
 
     def test_selected_saved_upper_and_lower_garments_can_be_tried_together(self):
         page = renderizar_pagina({"view": "try-on"})
@@ -1189,10 +1319,25 @@ class DeploymentTests(unittest.TestCase):
         panel = _virtual_try_on_panel()
         self.assertIn('data-try-on-tab="store">Tienda</button>', panel)
         self.assertIn('data-try-on-tab="closet">Mis Prendas</button>', panel)
+        store_dialog_start = panel.index('id="vton-store-products-dialog"')
+        store_dialog_end = panel.index("</dialog>", store_dialog_start)
+        store_dialog = panel[store_dialog_start:store_dialog_end]
+        self.assertIn(
+            'data-vton-store-products-open aria-haspopup="dialog" '
+            'aria-controls="vton-store-products-dialog"',
+            panel,
+        )
+        self.assertIn('data-vton-store-products-count', panel)
+        self.assertIn('data-vton-store-products-dialog', store_dialog)
+        self.assertIn('data-vton-product-list aria-labelledby=', store_dialog)
+        self.assertIn('data-vton-store-products-close', store_dialog)
+        self.assertIn("prendas del catálogo que quieres probar", store_dialog)
         self.assertIn('data-try-on-tab-panel="store"', panel)
         self.assertIn('data-try-on-tab-panel="closet" hidden', panel)
         self.assertIn('<h2>Tu Foto</h2>', panel)
         self.assertIn('data-vton-photo-remove aria-label="Eliminar foto de Tu Foto"', panel)
+        self.assertIn('class="try-on-person" data-vton-person-panel', panel)
+        self.assertIn('data-vton-change-photo hidden>Cambiar foto', panel)
         self.assertNotIn('data-vton-return-home', panel)
         self.assertIn('data-vton-camera-open>Tomar foto</button>', panel)
         self.assertIn('data-vton-camera-panel hidden', panel)
@@ -1203,18 +1348,12 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("<span>Elegir foto</span>", panel)
         self.assertIn('id="try-on-result-title">Resultado Probador</h2>', panel)
         self.assertIn('class="try-on-result-placeholder"', panel)
-        self.assertIn('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>', panel)
+        self.assertNotIn("Recomendaciones", panel)
+        self.assertNotIn("data-try-on-recommendations", panel)
         self.assertLess(
             panel.index('id="try-on-result-title">Resultado Probador</h2>'),
             panel.index('data-vton-result-frame'),
         )
-        self.assertLess(
-            panel.index('data-vton-result-frame'),
-            panel.index('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>'),
-        )
-        self.assertIn('data-try-on-recommendations-outfits', panel)
-        self.assertIn('data-try-on-recommendations-previous', panel)
-        self.assertIn('data-try-on-recommendations-next', panel)
 
         self.assertLess(
             panel.index("data-vton-person-preview"),
@@ -1227,14 +1366,6 @@ class DeploymentTests(unittest.TestCase):
         self.assertLess(
             panel.index("data-vton-product-list"),
             panel.index("data-vton-generate"),
-        )
-        self.assertLess(
-            panel.index("data-vton-generate"),
-            panel.index('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>'),
-        )
-        self.assertLess(
-            panel.index("data-vton-status"),
-            panel.index('class="try-on-recommendations-title" id="try-on-recommendations-title">Recomendaciones</h2>'),
         )
         self.assertNotIn("Prendas a probar", panel)
         self.assertNotIn("data-vton-garment-list", panel)
@@ -1252,12 +1383,45 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('data-vton-custom-garment-category', panel)
         self.assertIn('data-vton-custom-generate disabled', panel)
         self.assertIn("Try on Clothes Pro", panel)
+        app_script = (
+            Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            'tryOnStoreProductsOpenButton?.addEventListener("click"',
+            app_script,
+        )
+        self.assertIn("tryOnStoreProductsDialog?.showModal();", app_script)
+        self.assertIn("updateTryOnStoreProductsCount();", app_script)
         self.assertIn('data-vton-closet-person-preview', panel)
         self.assertIn('data-vton-closet-person-remove', panel)
         self.assertIn('data-vton-closet-person-drop-zone', panel)
+        self.assertIn(
+            'data-vton-closet-person-change hidden>Cambiar foto</button>',
+            panel,
+        )
         self.assertIn('data-vton-closet-person-camera', panel)
         self.assertIn('data-vton-closet-person-gallery', panel)
         self.assertIn('data-vton-closet-person-actions', panel)
+        self.assertIn(
+            "const hideClosetPhotoPanel = isAndroidApp && Boolean(closetPhotoForTryOn);",
+            app_script,
+        )
+        self.assertIn(
+            "tryOnClosetPersonDropZone.hidden = hideClosetPhotoPanel;",
+            app_script,
+        )
+        self.assertIn(
+            'tryOnClosetPersonChangeButton?.addEventListener("click", () => {',
+            app_script,
+        )
+        self.assertIn(
+            'tryOnSavedCalcePhotosSelect?.addEventListener("change", () => {',
+            app_script,
+        )
+        self.assertIn(
+            "showSelectedPhoto(file, true, false, true);",
+            app_script,
+        )
         self.assertIn("o arrastra una foto aquí", panel)
         self.assertIn(
             'alt="Foto personal seleccionada para Mis Prendas"',
@@ -1288,6 +1452,16 @@ class DeploymentTests(unittest.TestCase):
             styles,
         )
         self.assertIn(
+            ".try-on-layout--person-hidden { grid-template-columns: minmax(0, 1fr); }",
+            styles,
+        )
+        self.assertIn(".try-on-person[hidden] { display: none; }", styles)
+        self.assertIn(
+            ".try-on-closet-person-photo[hidden],\n"
+            ".try-on-closet-person-change[hidden] { display: none; }",
+            styles,
+        )
+        self.assertIn(
             ".try-on-closet-person-photo > [data-vton-closet-person-preview] "
             "{ height: clamp(240px, 32vw, 340px);",
             styles,
@@ -1311,17 +1485,19 @@ class DeploymentTests(unittest.TestCase):
             app_script,
         )
 
-    def test_try_on_recommendations_show_fit_comparison_against_user_measurements(self):
+    def test_try_on_panel_omits_recommendations(self):
         page = renderizar_pagina({
             "view": "try-on",
             "waist": "72",
             "hip": "98",
             "preference": "regular",
         })
+        try_on_panel = page.split(
+            '<section id="try-on-panel"', 1
+        )[1].split('<section id="profile-panel"', 1)[0]
 
-        self.assertIn("recommendation-fit-summary", page)
-        self.assertIn("Comparación referencial con tus medidas:", page)
-        self.assertIn("holgura", page)
+        self.assertNotIn("Recomendaciones", try_on_panel)
+        self.assertNotIn("data-try-on-recommendations", try_on_panel)
 
     def test_upper_body_reference_is_cropped_from_person_photo(self):
         crop = _upper_body_reference_image(_jpeg_fixture(300, 400))
