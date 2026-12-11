@@ -197,6 +197,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("releases", workflow)
         self.assertIn("paths:", workflow)
         self.assertIn("- android/**", workflow)
+        self.assertIn("gh release create", workflow)
         self.assertNotIn("Calce Wardrobe/web/downloads", workflow)
         self.assertFalse(
             (repository / "Calce Wardrobe" / "web" / "downloads"
