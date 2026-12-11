@@ -72,6 +72,11 @@ La app requiere Android 7.0 (API 24) o posterior. El proyecto fija Gradle 8.13
 mediante el wrapper `android/gradlew`; para compilaciones locales usa JDK 17 y
 Android SDK Platform 36. `android/local.properties` es una configuración local
 ignorada por Git.
+Las compilaciones release usan R8 para reducir y ofuscar el código. La firma de
+release permite verificar que una actualización procede de quien controla la
+keystore privada: Android no acepta una actualización con otra firma. Esto no
+cifra el APK ni impide crear copias modificadas con otra firma; protege la
+identidad de las versiones oficiales.
 
 Para generar la primera versión, crea una keystore de lanzamiento **fuera del
 repositorio** y respáldala en un lugar seguro. Nunca la compartas por chat ni

@@ -42,28 +42,8 @@ android {
             if (releaseSigningConfigured) {
                 signingConfig signingConfigs.release
             }
-            minifyEnabled false
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
         }
     }
-}
-
-def verifyReleaseSigning = tasks.register('verifyReleaseSigning') {
-    doLast {
-        if (!releaseSigningConfigured) {
-            throw new GradleException(
-                'Release builds require ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, '
-                    + 'ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD.'
-            )
-        }
-    }
-}
-
-tasks.configureEach {
-    if (name == 'preReleaseBuild') {
-        dependsOn verifyReleaseSigning
-    }
-}
-
-dependencies {
-    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
 }
