@@ -5,3 +5,10 @@ __pycache__/
 .env
 **/.temp/
 **/.temp/
+**/.gradle/
+**/build/
+**/local.properties
+*.jks
+*.keystore
+*.p12
+keystore.base64
